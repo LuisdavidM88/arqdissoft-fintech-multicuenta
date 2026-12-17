@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: ms-consentimiento
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/fm_consentimiento
+    username: svc_consentimiento
+    password: ${CONSENTIMIENTO_DB_PASSWORD:consentimiento_dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # el esquema lo crea Flyway (db/migration)
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fintech}
+    password: ${RABBITMQ_PASSWORD:fintech_dev}
+    # El relevo de la bandeja de salida espera la confirmación del broker antes de marcar un evento como publicado
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        prefetch: 10
+        # Tres intentos locales con espera creciente; después el mensaje va a su cola .dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+
+server:
+  port: 8082
+
+# El servicio de cuentas aporta las cuentas en el derecho de acceso y portabilidad
+servicios:
+  cuentas:
+    url: ${CUENTAS_URL:http://localhost:8081}
+    tiempo-conexion: 1s
+    tiempo-lectura: 2s
+
+consentimiento:
+  vigencia-maxima-meses: 12
+  eventos:
+    relevo-ms: 1000              # cada cuánto se publican los eventos pendientes de la bandeja de salida
+    lote: 50
+    espera-confirmacion-ms: 5000
+  vencimiento:
+    cron: "0 5 * * * *"          # cada hora, a los 5 minutos (hora de Ecuador)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
