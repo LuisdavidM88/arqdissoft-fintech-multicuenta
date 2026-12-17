@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ConsultaMovimientosRespuesta>
+  <Cuenta numero="0457812390"/>
+  <Movimientos total="8">
+    <Movimiento>
+      <Referencia>B1201-77</Referencia>
+      <Fecha>01/12/2026 10:12</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">32,48</Valor>
+      <Detalle>PAGO CNT INTERNET FIJO</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1203-78</Referencia>
+      <Fecha>03/12/2026 07:11</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">10,99</Valor>
+      <Detalle>NETFLIX.COM SUSCRIPCION</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1204-79</Referencia>
+      <Fecha>04/12/2026 15:40</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">28,75</Valor>
+      <Detalle>EMPRESA ELECTRICA QUITO</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1206-80</Referencia>
+      <Fecha>06/12/2026 09:00</Fecha>
+      <Tipo>C</Tipo>
+      <Valor moneda="USD">200,00</Valor>
+      <Detalle>TRANSFERENCIA RECIBIDA</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1208-81</Referencia>
+      <Fecha>08/12/2026 19:55</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">112,40</Valor>
+      <Detalle>MEGAMAXI SCALA</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1211-82</Referencia>
+      <Fecha>11/12/2026 20:02</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">8,99</Valor>
+      <Detalle>DISNEY PLUS</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1213-83</Referencia>
+      <Fecha>13/12/2026 13:30</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">60,00</Valor>
+      <Detalle>RETIRO CAJERO AUTOMATICO</Detalle>
+    </Movimiento>
+    <Movimiento>
+      <Referencia>B1215-84</Referencia>
+      <Fecha>15/12/2026 21:18</Fecha>
+      <Tipo>D</Tipo>
+      <Valor moneda="USD">14,50</Valor>
+      <Detalle>KFC QUICENTRO</Detalle>
+    </Movimiento>
+  </Movimientos>
+</ConsultaMovimientosRespuesta>

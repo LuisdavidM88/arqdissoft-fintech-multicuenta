@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ConsultaSaldoRespuesta>
+  <Cuenta numero="0457812390" tipo="CORRIENTE"/>
+  <SaldoDisponible moneda="USD">2.164,38</SaldoDisponible>
+  <SaldoContable moneda="USD">2.164,38</SaldoContable>
+  <FechaCorte>{{now timezone='America/Guayaquil' format='dd/MM/yyyy HH:mm'}}</FechaCorte>
+</ConsultaSaldoRespuesta>
