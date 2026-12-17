@@ -1,0 +1,20 @@
+{
+  "name": "Banco A - movimientos de la cuenta 2200456789",
+  "priority": 1,
+  "request": {
+    "method": "GET",
+    "urlPath": "/api/v2/accounts/2200456789/transactions",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer tok-banco-a-demo"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "movimientos-2200456789.json"
+  }
+}

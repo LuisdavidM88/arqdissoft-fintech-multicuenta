@@ -1,0 +1,31 @@
+{
+  "name": "Banco A - token con credenciales de cliente",
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "url": "/oauth/token",
+    "bodyPatterns": [
+      {
+        "contains": "grant_type=client_credentials"
+      },
+      {
+        "contains": "client_id=fintech-multicuenta"
+      },
+      {
+        "contains": "client_secret=secreto-banco-a"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "access_token": "tok-banco-a-demo",
+      "token_type": "Bearer",
+      "expires_in": 3600,
+      "scope": "accounts.read"
+    }
+  }
+}

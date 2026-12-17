@@ -1,0 +1,23 @@
+{
+  "name": "Banco A - cuenta que no existe",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/api/v2/accounts/[0-9]+/(balance|transactions)",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer tok-banco-a-demo"
+      }
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "account_not_found",
+      "message": "Account does not exist"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Banco A - petición sin token válido",
+  "priority": 10,
+  "request": {
+    "method": "ANY",
+    "urlPathPattern": "/api/v2/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json",
+      "WWW-Authenticate": "Bearer error=\"invalid_token\""
+    },
+    "jsonBody": {
+      "error": "invalid_token"
+    }
+  }
+}

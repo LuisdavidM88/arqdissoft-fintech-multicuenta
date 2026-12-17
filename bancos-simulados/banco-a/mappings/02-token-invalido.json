@@ -1,0 +1,18 @@
+{
+  "name": "Banco A - credenciales incorrectas",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "url": "/oauth/token"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "invalid_client",
+      "error_description": "Client authentication failed"
+    }
+  }
+}
