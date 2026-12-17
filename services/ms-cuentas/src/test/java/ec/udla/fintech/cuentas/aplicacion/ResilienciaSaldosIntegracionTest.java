@@ -47,7 +47,7 @@ class ResilienciaSaldosIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void sirveElSaldoDesdeRedisSinVolverAConsultarAlBanco() {
-        CuentaVinculada cuenta = servicioCuentas.vincular(UUID.randomUUID(), BancoId.BANCO_B, "0457812390", null);
+        CuentaVinculada cuenta = servicioCuentas.vincular(autorizado(BancoId.BANCO_B), BancoId.BANCO_B, "0457812390", null);
         assertThat(consultasDeSaldoAlBancoB()).isEqualTo(1);
 
         SaldoConsultado saldo = servicioSaldos.consultar(cuenta);
@@ -62,7 +62,7 @@ class ResilienciaSaldosIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void sinCacheConsultaAlBancoYVuelveAGuardarEnRedis() {
-        CuentaVinculada cuenta = servicioCuentas.vincular(UUID.randomUUID(), BancoId.BANCO_B, "0457812390", null);
+        CuentaVinculada cuenta = servicioCuentas.vincular(autorizado(BancoId.BANCO_B), BancoId.BANCO_B, "0457812390", null);
         redis.delete(CacheSaldos.clave(cuenta.getId()));
 
         SaldoConsultado saldo = servicioSaldos.consultar(cuenta);
@@ -74,7 +74,7 @@ class ResilienciaSaldosIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void siElBancoEstaCaidoRespondeConElUltimoSaldoGuardado() {
-        CuentaVinculada cuenta = servicioCuentas.vincular(UUID.randomUUID(), BancoId.BANCO_B, "0457812390", null);
+        CuentaVinculada cuenta = servicioCuentas.vincular(autorizado(BancoId.BANCO_B), BancoId.BANCO_B, "0457812390", null);
         redis.delete(CacheSaldos.clave(cuenta.getId()));
         bancoBCaido();
 
@@ -88,7 +88,7 @@ class ResilienciaSaldosIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void elCircuitoDelBancoCaidoSeAbreYDejaDeLlamarleSinAfectarALosDemas() throws InterruptedException {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         CuentaVinculada cuentaB = servicioCuentas.vincular(titular, BancoId.BANCO_B, "0457812390", null);
         CuentaVinculada cuentaA = servicioCuentas.vincular(titular, BancoId.BANCO_A, "2200456789", null);
         StubMapping caida = bancoBCaido();

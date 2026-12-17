@@ -39,7 +39,7 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void vinculaYSincronizaUnaCuentaDeCadaBancoConFormatosDistintos() {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         CuentaVinculada a = servicio.vincular(titular, BancoId.BANCO_A, "2200456789", "Ahorros sueldo");
         CuentaVinculada b = servicio.vincular(titular, BancoId.BANCO_B, "0457812390", "Corriente");
         CuentaVinculada c = servicio.vincular(titular, BancoId.BANCO_C, "7788001122", null);
@@ -60,7 +60,7 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void sincronizarDosVecesNoDuplicaMovimientos() {
-        CuentaVinculada cuenta = servicio.vincular(UUID.randomUUID(), BancoId.BANCO_A, "2200456789", null);
+        CuentaVinculada cuenta = servicio.vincular(autorizado(BancoId.BANCO_A), BancoId.BANCO_A, "2200456789", null);
 
         ResultadoSincronizacion primera = servicio.sincronizar(cuenta.getId());
         ResultadoSincronizacion segunda = servicio.sincronizar(cuenta.getId());
@@ -73,7 +73,7 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void noVinculaDosVecesLaMismaCuentaParaElMismoTitular() {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         servicio.vincular(titular, BancoId.BANCO_B, "0457812390", null);
 
         assertThatThrownBy(() -> servicio.vincular(titular, BancoId.BANCO_B, "0457812390", null))
@@ -82,7 +82,7 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void noVinculaUnaCuentaQueElBancoNoReconoce() {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
 
         assertThatThrownBy(() -> servicio.vincular(titular, BancoId.BANCO_C, "0000000000", null))
                 .isInstanceOf(CuentaNoEncontradaEnBancoException.class);
@@ -91,13 +91,13 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void rechazaNumerosDeCuentaConFormatoInvalido() {
-        assertThatThrownBy(() -> servicio.vincular(UUID.randomUUID(), BancoId.BANCO_A, "12-34", null))
+        assertThatThrownBy(() -> servicio.vincular(autorizado(BancoId.BANCO_A), BancoId.BANCO_A, "12-34", null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void siElBancoEstaCaidoNoGuardaNadaYConservaElUltimoSaldo() {
-        CuentaVinculada cuenta = servicio.vincular(UUID.randomUUID(), BancoId.BANCO_B, "0457812390", null);
+        CuentaVinculada cuenta = servicio.vincular(autorizado(BancoId.BANCO_B), BancoId.BANCO_B, "0457812390", null);
         StubMapping caida = BANCO_B.stubFor(any(urlPathMatching("/bancob/.*")).atPriority(1)
                 .willReturn(aResponse().withStatus(503).withBody("Servicio no disponible")));
         try {
@@ -113,7 +113,7 @@ class SincronizacionCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void desvincularEliminaLosMovimientosDeLaCuenta() {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         CuentaVinculada cuenta = servicio.vincular(titular, BancoId.BANCO_C, "7788001122", null);
         servicio.sincronizar(cuenta.getId());
 
