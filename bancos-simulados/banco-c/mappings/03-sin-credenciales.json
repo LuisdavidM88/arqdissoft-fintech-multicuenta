@@ -1,0 +1,14 @@
+{
+  "name": "Banco C - sin credenciales",
+  "priority": 10,
+  "request": {
+    "method": "ANY",
+    "urlPathPattern": "/extractos/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "WWW-Authenticate": "Basic realm=\"BancoC\""
+    }
+  }
+}

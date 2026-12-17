@@ -1,0 +1,19 @@
+{
+  "name": "Banco C - cuenta que no existe",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/extractos/[0-9]+\\.csv",
+    "basicAuthCredentials": {
+      "username": "fintech",
+      "password": "clave-banco-c"
+    }
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "text/plain; charset=UTF-8"
+    },
+    "body": "Extracto no disponible\n"
+  }
+}
