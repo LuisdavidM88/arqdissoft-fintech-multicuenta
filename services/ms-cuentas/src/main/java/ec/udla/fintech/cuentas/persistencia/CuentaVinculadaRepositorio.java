@@ -22,6 +22,8 @@ public interface CuentaVinculadaRepositorio extends JpaRepository<CuentaVinculad
 
     Optional<CuentaVinculada> findByIdAndTitularIdAndEstado(UUID id, UUID titularId, EstadoCuenta estado);
 
+    List<CuentaVinculada> findByTitularIdAndBancoIdAndEstado(UUID titularId, BancoId bancoId, EstadoCuenta estado);
+
     /** Actualiza solo el último saldo conocido, sin cargar la entidad ni retener la transacción. */
     @Transactional
     @Modifying
