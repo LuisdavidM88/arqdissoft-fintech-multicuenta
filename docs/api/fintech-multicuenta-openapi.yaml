@@ -1,0 +1,985 @@
+openapi: 3.0.3
+info:
+  title: Plataforma Fintech Multicuenta · API pública
+  version: 1.0.0
+  description: |
+    API que expone el **API Gateway** de la Plataforma Fintech Multicuenta a la aplicación web y a la aplicación móvil.
+    El gateway es el único punto de entrada: valida el token JWT emitido por el servicio de identidad (Keycloak),
+    limita las peticiones por usuario y enruta cada grupo de rutas a su microservicio.
+
+    | Rutas | Microservicio |
+    |---|---|
+    | `/v1/cuentas`, `/v1/movimientos`, `/v1/sincronizaciones` | Servicio de cuentas |
+    | `/v1/consentimientos`, `/v1/titular` | Servicio de consentimiento |
+    | `/v1/alertas`, `/v1/reglas` | Servicio de alertas |
+    | `/v1/tablero` | Servicio de recomendaciones |
+
+    **Convenciones**
+    - Versión en la URL (`/v1`), recursos en plural y JSON en UTF-8.
+    - Fechas en ISO 8601 con zona horaria; montos como número decimal con dos cifras y su moneda.
+    - Listas paginadas con `pagina` y `tamanoPagina` (máximo 100).
+    - Las operaciones que crean recursos o inician procesos aceptan `Idempotency-Key`; si la petición se repite por un reintento de red, no se duplica.
+    - Todos los errores usan el esquema `Error`.
+
+    **Protección de datos (LOPDP)**
+    - Ningún banco se consulta sin un consentimiento vigente para esa finalidad.
+    - Los números de cuenta se devuelven enmascarados (solo los últimos 4 dígitos).
+    - El titular puede acceder, rectificar, pedir la eliminación y llevarse sus datos (portabilidad), y consultar quién accedió a ellos.
+  contact:
+    name: David Morales
+servers:
+  - url: http://localhost:8080
+    description: API Gateway en Docker Compose (entorno local)
+tags:
+  - name: Cuentas
+    description: Cuentas bancarias vinculadas y saldo consolidado
+  - name: Movimientos
+    description: Movimientos normalizados al modelo común, sin importar el formato de cada banco
+  - name: Sincronización
+    description: Actualización de saldos y movimientos desde los bancos
+  - name: Consentimientos
+    description: Autorización del titular para consultar cada banco (LOPDP)
+  - name: Titular
+    description: Derechos del titular de los datos y registro de accesos (LOPDP)
+  - name: Alertas
+    description: Alertas de movimientos inusuales y dispositivos para notificaciones push
+  - name: Reglas
+    description: Reglas con las que cada usuario decide qué movimiento merece una alerta
+  - name: Tablero
+    description: Recomendaciones de ahorro y gastos por categoría
+security:
+  - bearerAuth: []
+  - oidc: [openid]
+paths:
+  /v1/cuentas:
+    get:
+      tags: [Cuentas]
+      summary: Lista las cuentas vinculadas con el saldo consolidado
+      description: |
+        Devuelve cada cuenta con su último saldo. Si un banco no responde, el saldo sale de la caché
+        con `esReciente: false` y la fecha en que se obtuvo (Circuit Breaker con Cache-Aside).
+      operationId: listarCuentas
+      responses:
+        '200':
+          description: Cuentas del usuario
+          headers:
+            X-RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumenCuentas' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { $ref: '#/components/responses/DemasiadasPeticiones' }
+    post:
+      tags: [Cuentas]
+      summary: Vincula una cuenta de un banco
+      description: Requiere un consentimiento vigente para el banco; si no existe responde 422 `SIN_CONSENTIMIENTO`.
+      operationId: vincularCuenta
+      parameters:
+        - $ref: '#/components/parameters/LlaveIdempotencia'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CuentaVincular' }
+      responses:
+        '201':
+          description: Cuenta vinculada
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cuenta' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+        '422': { $ref: '#/components/responses/NoProcesable' }
+        '429': { $ref: '#/components/responses/DemasiadasPeticiones' }
+  /v1/cuentas/{cuentaId}:
+    parameters:
+      - $ref: '#/components/parameters/CuentaId'
+    get:
+      tags: [Cuentas]
+      summary: Consulta una cuenta vinculada
+      operationId: obtenerCuenta
+      responses:
+        '200':
+          description: Cuenta
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Cuenta' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+    delete:
+      tags: [Cuentas]
+      summary: Desvincula una cuenta y elimina sus movimientos
+      operationId: desvincularCuenta
+      responses:
+        '204': { description: Cuenta desvinculada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/cuentas/{cuentaId}/movimientos:
+    parameters:
+      - $ref: '#/components/parameters/CuentaId'
+    get:
+      tags: [Movimientos]
+      summary: Lista los movimientos de una cuenta
+      operationId: listarMovimientosCuenta
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+      responses:
+        '200':
+          description: Página de movimientos, del más reciente al más antiguo
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaMovimientos' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/movimientos:
+    get:
+      tags: [Movimientos]
+      summary: Lista los movimientos de todas las cuentas del usuario
+      operationId: listarMovimientos
+      parameters:
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - name: bancoId
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/BancoId' }
+        - name: tipo
+          in: query
+          required: false
+          schema: { type: string, enum: [DEBITO, CREDITO] }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+      responses:
+        '200':
+          description: Página de movimientos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaMovimientos' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/sincronizaciones:
+    post:
+      tags: [Sincronización]
+      summary: Inicia la sincronización de las cuentas
+      description: |
+        La sincronización es asíncrona: responde 202 de inmediato y el estado se consulta con el `id`.
+        Cada movimiento nuevo se publica como evento `MovimientoNuevo`, que alimenta recomendaciones y alertas.
+      operationId: sincronizar
+      parameters:
+        - $ref: '#/components/parameters/LlaveIdempotencia'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SincronizacionCrear' }
+      responses:
+        '202':
+          description: Sincronización aceptada
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sincronizacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '429': { $ref: '#/components/responses/DemasiadasPeticiones' }
+  /v1/sincronizaciones/{sincronizacionId}:
+    parameters:
+      - name: sincronizacionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Sincronización]
+      summary: Consulta el estado de una sincronización
+      operationId: obtenerSincronizacion
+      responses:
+        '200':
+          description: Estado por banco
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Sincronizacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/consentimientos:
+    get:
+      tags: [Consentimientos]
+      summary: Lista los consentimientos del usuario
+      operationId: listarConsentimientos
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          schema: { type: string, enum: [VIGENTE, REVOCADO, VENCIDO] }
+      responses:
+        '200':
+          description: Consentimientos
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Consentimiento' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    post:
+      tags: [Consentimientos]
+      summary: Otorga un consentimiento para un banco
+      description: El consentimiento es específico (un banco, una finalidad y un alcance) y tiene vigencia máxima de 12 meses.
+      operationId: otorgarConsentimiento
+      parameters:
+        - $ref: '#/components/parameters/LlaveIdempotencia'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsentimientoCrear' }
+      responses:
+        '201':
+          description: Consentimiento registrado y auditado
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Consentimiento' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /v1/consentimientos/{consentimientoId}:
+    parameters:
+      - name: consentimientoId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      tags: [Consentimientos]
+      summary: Consulta un consentimiento
+      operationId: obtenerConsentimiento
+      responses:
+        '200':
+          description: Consentimiento
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Consentimiento' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+    delete:
+      tags: [Consentimientos]
+      summary: Revoca un consentimiento
+      description: |
+        Marca el consentimiento como revocado, lo registra en la auditoría y publica `ConsentimientoRevocado`.
+        El servicio de cuentas elimina después las cuentas y movimientos de ese banco.
+      operationId: revocarConsentimiento
+      responses:
+        '202':
+          description: Revocación aceptada; la eliminación de datos continúa de forma asíncrona
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Consentimiento' }
+              example: { id: 9b1c2f4e-6a7d-4c3b-8e21-5f0a7d9c1e44, bancoId: BANCO_B, finalidad: CONSOLIDAR_SALDOS, alcance: [SALDOS, MOVIMIENTOS], estado: REVOCADO, otorgadoEn: '2026-12-01T15:20:00Z', vigenteHasta: '2027-12-01', revocadoEn: '2026-12-17T17:05:00Z' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /v1/titular/datos:
+    get:
+      tags: [Titular]
+      summary: Derecho de acceso y portabilidad
+      description: Devuelve los datos personales y financieros del titular. Con `formato=csv` se descargan para portabilidad.
+      operationId: obtenerDatosTitular
+      parameters:
+        - name: formato
+          in: query
+          required: false
+          schema: { type: string, enum: [json, csv], default: json }
+      responses:
+        '200':
+          description: Datos del titular
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatosTitular' }
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    patch:
+      tags: [Titular]
+      summary: Derecho de rectificación
+      operationId: rectificarDatosTitular
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DatosTitularCambio' }
+      responses:
+        '200':
+          description: Datos rectificados
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DatosTitular' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/titular/solicitudes:
+    get:
+      tags: [Titular]
+      summary: Lista las solicitudes del titular
+      description: El rol `cliente` ve solo sus solicitudes; el rol `soporte` ve todas y puede filtrar por estado.
+      operationId: listarSolicitudes
+      parameters:
+        - name: estado
+          in: query
+          required: false
+          schema: { $ref: '#/components/schemas/EstadoSolicitud' }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+      responses:
+        '200':
+          description: Solicitudes
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Solicitud' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    post:
+      tags: [Titular]
+      summary: Registra una solicitud de eliminación u oposición
+      operationId: crearSolicitud
+      parameters:
+        - $ref: '#/components/parameters/LlaveIdempotencia'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SolicitudCrear' }
+      responses:
+        '202':
+          description: Solicitud registrada; la atiende el analista de soporte
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Solicitud' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/titular/solicitudes/{solicitudId}:
+    parameters:
+      - name: solicitudId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Titular]
+      summary: Atiende una solicitud (solo rol soporte)
+      description: Al aprobar una eliminación se revocan los consentimientos del titular y se publica `ConsentimientoRevocado`.
+      operationId: atenderSolicitud
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SolicitudAtender' }
+      responses:
+        '200':
+          description: Solicitud atendida
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Solicitud' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /v1/titular/auditoria:
+    get:
+      tags: [Titular]
+      summary: Registro de accesos a los datos del titular
+      description: El `cliente` ve quién accedió a sus datos; el `soporte` puede consultar cualquier titular con `titularId`.
+      operationId: listarAuditoria
+      parameters:
+        - name: titularId
+          in: query
+          required: false
+          description: Solo para el rol soporte
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Desde'
+        - $ref: '#/components/parameters/Hasta'
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+      responses:
+        '200':
+          description: Registros de auditoría, del más reciente al más antiguo
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RegistroAuditoria' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/SinPermiso' }
+  /v1/alertas:
+    get:
+      tags: [Alertas]
+      summary: Bandeja de alertas del usuario
+      operationId: listarAlertas
+      parameters:
+        - name: leida
+          in: query
+          required: false
+          schema: { type: boolean }
+        - $ref: '#/components/parameters/Pagina'
+        - $ref: '#/components/parameters/TamanoPagina'
+      responses:
+        '200':
+          description: Alertas, de la más reciente a la más antigua
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Alerta' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/alertas/{alertaId}:
+    parameters:
+      - name: alertaId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Alertas]
+      summary: Marca una alerta como leída o la reconoce como propia
+      operationId: actualizarAlerta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AlertaCambio' }
+      responses:
+        '200':
+          description: Alerta actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Alerta' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/alertas/dispositivos:
+    post:
+      tags: [Alertas]
+      summary: Registra el dispositivo móvil para recibir notificaciones push
+      operationId: registrarDispositivo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DispositivoCrear' }
+      responses:
+        '201':
+          description: Dispositivo registrado
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Dispositivo' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '409': { $ref: '#/components/responses/Conflicto' }
+  /v1/reglas:
+    get:
+      tags: [Reglas]
+      summary: Lista las reglas de alerta del usuario
+      operationId: listarReglas
+      responses:
+        '200':
+          description: Reglas
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Regla' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+    post:
+      tags: [Reglas]
+      summary: Crea una regla de alerta
+      operationId: crearRegla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReglaCrear' }
+      responses:
+        '201':
+          description: Regla creada
+          headers:
+            Location: { $ref: '#/components/headers/Location' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Regla' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/reglas/{reglaId}:
+    parameters:
+      - name: reglaId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    put:
+      tags: [Reglas]
+      summary: Reemplaza una regla de alerta
+      operationId: reemplazarRegla
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReglaCrear' }
+      responses:
+        '200':
+          description: Regla actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Regla' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+    delete:
+      tags: [Reglas]
+      summary: Elimina una regla de alerta
+      operationId: eliminarRegla
+      responses:
+        '204': { description: Regla eliminada }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/tablero/recomendaciones:
+    get:
+      tags: [Tablero]
+      summary: Recomendaciones de ahorro vigentes
+      operationId: listarRecomendaciones
+      responses:
+        '200':
+          description: Recomendaciones ordenadas por ahorro estimado
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Recomendacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+  /v1/tablero/recomendaciones/{recomendacionId}:
+    parameters:
+      - name: recomendacionId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [Tablero]
+      summary: Acepta o descarta una recomendación
+      operationId: actualizarRecomendacion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecomendacionCambio' }
+      responses:
+        '200':
+          description: Recomendación actualizada
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recomendacion' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '404': { $ref: '#/components/responses/NoExiste' }
+  /v1/tablero/gastos:
+    get:
+      tags: [Tablero]
+      summary: Gastos del mes agrupados por categoría
+      operationId: gastosPorCategoria
+      parameters:
+        - name: mes
+          in: query
+          required: false
+          description: Mes en formato AAAA-MM; por defecto el actual
+          schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
+      responses:
+        '200':
+          description: Gastos por categoría
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GastosMes' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token de acceso emitido por el servicio de identidad (Keycloak). Vence en 5 minutos y se renueva con el token de refresco.
+    oidc:
+      type: oauth2
+      description: Inicio de sesión con Authorization Code + PKCE para la web y la app móvil. El gateway reenvía `/auth/**` al servicio de identidad.
+      flows:
+        authorizationCode:
+          authorizationUrl: http://localhost:8080/auth/realms/fintech/protocol/openid-connect/auth
+          tokenUrl: http://localhost:8080/auth/realms/fintech/protocol/openid-connect/token
+          scopes:
+            openid: Identidad del usuario
+            cuentas: Consultar cuentas y movimientos
+            titular: Ejercer los derechos del titular
+  headers:
+    Location:
+      description: URL del recurso creado
+      schema: { type: string }
+    RateLimitRemaining:
+      description: Peticiones que le quedan al usuario en la ventana actual
+      schema: { type: integer }
+  parameters:
+    CuentaId:
+      name: cuentaId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Desde:
+      name: desde
+      in: query
+      required: false
+      description: Fecha inicial incluida
+      schema: { type: string, format: date, example: '2026-12-01' }
+    Hasta:
+      name: hasta
+      in: query
+      required: false
+      description: Fecha final excluida
+      schema: { type: string, format: date, example: '2027-01-01' }
+    Pagina:
+      name: pagina
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, default: 1 }
+    TamanoPagina:
+      name: tamanoPagina
+      in: query
+      required: false
+      schema: { type: integer, minimum: 1, maximum: 100, default: 25 }
+    LlaveIdempotencia:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Llave única por intento; si la misma petición se repite, se devuelve el resultado original sin duplicarlo
+      schema: { type: string, format: uuid }
+  responses:
+    SolicitudInvalida:
+      description: Datos de entrada inválidos
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SOLICITUD_INVALIDA, mensaje: La fecha inicial es posterior a la final., detalle: 'desde=2027-01-10, hasta=2027-01-01', status: 400, ruta: /v1/movimientos, fecha: '2026-12-17T16:00:00Z' }
+    NoAutenticado:
+      description: Falta el token o venció
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: NO_AUTENTICADO, mensaje: Inicia sesión nuevamente., status: 401, ruta: /v1/cuentas, fecha: '2026-12-17T16:00:00Z' }
+    SinPermiso:
+      description: El rol del usuario no permite la operación
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SIN_PERMISO, mensaje: Solo el rol soporte puede atender solicitudes., status: 403, ruta: /v1/titular/solicitudes/0b9f, fecha: '2026-12-17T16:00:00Z' }
+    NoExiste:
+      description: El recurso no existe o no pertenece al usuario
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: NO_EXISTE, mensaje: La cuenta no existe., status: 404, ruta: /v1/cuentas/7c1e, fecha: '2026-12-17T16:00:00Z' }
+    Conflicto:
+      description: El estado actual impide la operación
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: YA_VINCULADA, mensaje: La cuenta ya está vinculada., status: 409, ruta: /v1/cuentas, fecha: '2026-12-17T16:00:00Z' }
+    NoProcesable:
+      description: La petición es válida pero no se puede cumplir
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: SIN_CONSENTIMIENTO, mensaje: No hay un consentimiento vigente para este banco., status: 422, ruta: /v1/cuentas, fecha: '2026-12-17T16:00:00Z' }
+    DemasiadasPeticiones:
+      description: Se superó el límite de peticiones del usuario
+      headers:
+        Retry-After:
+          description: Segundos que hay que esperar
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: LIMITE_SUPERADO, mensaje: Demasiadas peticiones; intenta en unos segundos., status: 429, ruta: /v1/sincronizaciones, fecha: '2026-12-17T16:00:00Z' }
+  schemas:
+    Error:
+      type: object
+      required: [codigo, mensaje, status, ruta, fecha]
+      properties:
+        codigo: { type: string, example: SIN_CONSENTIMIENTO }
+        mensaje: { type: string, description: Texto para mostrar al usuario }
+        detalle: { type: string, description: Información técnica sin datos personales }
+        status: { type: integer }
+        ruta: { type: string }
+        fecha: { type: string, format: date-time }
+    BancoId:
+      type: string
+      enum: [BANCO_A, BANCO_B, BANCO_C]
+      description: Banco integrado (A expone JSON, B XML y C extractos CSV)
+    Dinero:
+      type: object
+      required: [monto, moneda]
+      properties:
+        monto: { type: number, format: double, example: 1250.75 }
+        moneda: { type: string, example: USD }
+    Cuenta:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        bancoId: { $ref: '#/components/schemas/BancoId' }
+        tipo: { type: string, enum: [AHORROS, CORRIENTE, TARJETA_CREDITO] }
+        numeroEnmascarado: { type: string, example: '****4821' }
+        alias: { type: string, example: Ahorros sueldo }
+        saldo: { $ref: '#/components/schemas/Dinero' }
+        fuenteSaldo:
+          type: string
+          enum: [BANCO, CACHE]
+          description: CACHE indica que el banco no respondió y se muestra el último saldo conocido
+        esReciente: { type: boolean }
+        saldoObtenidoEn: { type: string, format: date-time }
+        vinculadaEn: { type: string, format: date-time }
+    ResumenCuentas:
+      type: object
+      properties:
+        saldoConsolidado: { $ref: '#/components/schemas/Dinero' }
+        cuentas:
+          type: array
+          items: { $ref: '#/components/schemas/Cuenta' }
+    CuentaVincular:
+      type: object
+      required: [bancoId, numeroCuenta]
+      properties:
+        bancoId: { $ref: '#/components/schemas/BancoId' }
+        numeroCuenta:
+          type: string
+          pattern: '^[0-9]{10,20}$'
+          description: Se guarda cifrado y solo se devuelve enmascarado
+        alias: { type: string, maxLength: 40 }
+    Movimiento:
+      type: object
+      description: Modelo común al que cada adaptador traduce el formato de su banco
+      properties:
+        id: { type: string, format: uuid }
+        cuentaId: { type: string, format: uuid }
+        bancoId: { $ref: '#/components/schemas/BancoId' }
+        fecha: { type: string, format: date-time }
+        tipo: { type: string, enum: [DEBITO, CREDITO] }
+        importe: { $ref: '#/components/schemas/Dinero' }
+        descripcion: { type: string, example: SUPERMAXI QUITO }
+        comercio: { type: string, example: Supermaxi }
+        categoria: { type: string, example: ALIMENTACION }
+    PaginaMovimientos:
+      type: object
+      properties:
+        pagina: { type: integer }
+        tamanoPagina: { type: integer }
+        total: { type: integer }
+        elementos:
+          type: array
+          items: { $ref: '#/components/schemas/Movimiento' }
+    SincronizacionCrear:
+      type: object
+      properties:
+        bancos:
+          type: array
+          description: Si se omite, se sincronizan todos los bancos con consentimiento vigente
+          items: { $ref: '#/components/schemas/BancoId' }
+    Sincronizacion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        estado: { type: string, enum: [EN_CURSO, COMPLETADA, PARCIAL, FALLIDA] }
+        iniciadaEn: { type: string, format: date-time }
+        terminadaEn: { type: string, format: date-time, nullable: true }
+        bancos:
+          type: array
+          items:
+            type: object
+            properties:
+              bancoId: { $ref: '#/components/schemas/BancoId' }
+              estado: { type: string, enum: [PENDIENTE, COMPLETADA, BANCO_NO_DISPONIBLE, SIN_CONSENTIMIENTO] }
+              movimientosNuevos: { type: integer }
+    Consentimiento:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        bancoId: { $ref: '#/components/schemas/BancoId' }
+        finalidad: { $ref: '#/components/schemas/Finalidad' }
+        alcance:
+          type: array
+          items: { $ref: '#/components/schemas/Alcance' }
+        estado: { type: string, enum: [VIGENTE, REVOCADO, VENCIDO] }
+        otorgadoEn: { type: string, format: date-time }
+        vigenteHasta: { type: string, format: date }
+        revocadoEn: { type: string, format: date-time, nullable: true }
+    ConsentimientoCrear:
+      type: object
+      required: [bancoId, finalidad, alcance, vigenteHasta, aceptaTerminos]
+      properties:
+        bancoId: { $ref: '#/components/schemas/BancoId' }
+        finalidad: { $ref: '#/components/schemas/Finalidad' }
+        alcance:
+          type: array
+          minItems: 1
+          items: { $ref: '#/components/schemas/Alcance' }
+        vigenteHasta: { type: string, format: date, description: Máximo 12 meses desde hoy }
+        aceptaTerminos:
+          type: boolean
+          description: Debe ser true; confirma que el titular leyó la finalidad y el alcance
+    Finalidad:
+      type: string
+      enum: [CONSOLIDAR_SALDOS, RECOMENDAR_AHORRO, DETECTAR_MOVIMIENTOS_INUSUALES]
+    Alcance:
+      type: string
+      enum: [SALDOS, MOVIMIENTOS]
+    DatosTitular:
+      type: object
+      properties:
+        titularId: { type: string, format: uuid }
+        nombre: { type: string }
+        correo: { type: string, format: email }
+        telefono: { type: string }
+        consentimientos:
+          type: array
+          items: { $ref: '#/components/schemas/Consentimiento' }
+        cuentas:
+          type: array
+          items: { $ref: '#/components/schemas/Cuenta' }
+        generadoEn: { type: string, format: date-time }
+    DatosTitularCambio:
+      type: object
+      minProperties: 1
+      properties:
+        nombre: { type: string, maxLength: 80 }
+        correo: { type: string, format: email }
+        telefono: { type: string, pattern: '^\+?[0-9]{9,15}$' }
+    EstadoSolicitud:
+      type: string
+      enum: [RECIBIDA, EN_REVISION, ATENDIDA, RECHAZADA]
+    Solicitud:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        titularId: { type: string, format: uuid }
+        tipo: { type: string, enum: [ELIMINACION, OPOSICION] }
+        motivo: { type: string }
+        estado: { $ref: '#/components/schemas/EstadoSolicitud' }
+        creadaEn: { type: string, format: date-time }
+        atendidaEn: { type: string, format: date-time, nullable: true }
+        respuesta: { type: string, nullable: true }
+    SolicitudCrear:
+      type: object
+      required: [tipo]
+      properties:
+        tipo: { type: string, enum: [ELIMINACION, OPOSICION] }
+        motivo: { type: string, maxLength: 500 }
+    SolicitudAtender:
+      type: object
+      required: [estado, respuesta]
+      properties:
+        estado: { type: string, enum: [EN_REVISION, ATENDIDA, RECHAZADA] }
+        respuesta: { type: string, maxLength: 500 }
+    RegistroAuditoria:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        titularId: { type: string, format: uuid }
+        actor: { type: string, description: 'Usuario, servicio o analista que accedió', example: servicio-cuentas }
+        accion: { type: string, enum: [CONSULTA, CREACION, MODIFICACION, REVOCACION, ELIMINACION, EXPORTACION] }
+        recurso: { type: string, example: consentimiento/BANCO_B }
+        finalidad: { $ref: '#/components/schemas/Finalidad' }
+        fecha: { type: string, format: date-time }
+    Alerta:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        movimientoId: { type: string, format: uuid }
+        reglaId: { type: string, format: uuid, nullable: true }
+        motivo: { type: string, example: El monto supera 3 veces tu promedio de 30 días }
+        importe: { $ref: '#/components/schemas/Dinero' }
+        comercio: { type: string }
+        creadaEn: { type: string, format: date-time }
+        leida: { type: boolean }
+        reconocida: { type: boolean, description: El usuario confirmó que el movimiento es suyo }
+    AlertaCambio:
+      type: object
+      minProperties: 1
+      properties:
+        leida: { type: boolean }
+        reconocida: { type: boolean }
+    DispositivoCrear:
+      type: object
+      required: [plataforma, tokenPush]
+      properties:
+        plataforma: { type: string, enum: [android, ios] }
+        tokenPush: { type: string, example: 'ExponentPushToken[xxxxxxxxxxxx]' }
+    Dispositivo:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        plataforma: { type: string, enum: [android, ios] }
+        registradoEn: { type: string, format: date-time }
+    Regla:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        tipo: { $ref: '#/components/schemas/TipoRegla' }
+        montoMaximo: { type: number, format: double, nullable: true }
+        horaDesde: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', nullable: true, example: '23:00' }
+        horaHasta: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$', nullable: true, example: '06:00' }
+        canales:
+          type: array
+          items: { type: string, enum: [push, correo] }
+        activa: { type: boolean }
+    ReglaCrear:
+      type: object
+      required: [tipo, canales]
+      description: |
+        MONTO_MAXIMO usa `montoMaximo`; HORARIO usa `horaDesde` y `horaHasta`; COMERCIO_NUEVO no usa parámetros.
+      properties:
+        tipo: { $ref: '#/components/schemas/TipoRegla' }
+        montoMaximo: { type: number, format: double, minimum: 0.01 }
+        horaDesde: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$' }
+        horaHasta: { type: string, pattern: '^[0-2][0-9]:[0-5][0-9]$' }
+        canales:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [push, correo] }
+        activa: { type: boolean, default: true }
+    TipoRegla:
+      type: string
+      enum: [MONTO_MAXIMO, HORARIO, COMERCIO_NUEVO]
+    Recomendacion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        estrategia:
+          type: string
+          enum: [GASTO_RECURRENTE, SUSCRIPCION_DUPLICADA, META_AHORRO]
+          description: Estrategia del motor de recomendaciones que la generó
+        titulo: { type: string, example: Tienes dos suscripciones de streaming }
+        descripcion: { type: string }
+        ahorroEstimadoMensual: { $ref: '#/components/schemas/Dinero' }
+        estado: { type: string, enum: [NUEVA, ACEPTADA, DESCARTADA] }
+        generadaEn: { type: string, format: date-time }
+    RecomendacionCambio:
+      type: object
+      required: [estado]
+      properties:
+        estado: { type: string, enum: [ACEPTADA, DESCARTADA] }
+    GastosMes:
+      type: object
+      properties:
+        mes: { type: string, example: '2026-12' }
+        total: { $ref: '#/components/schemas/Dinero' }
+        categorias:
+          type: array
+          items:
+            type: object
+            properties:
+              categoria: { type: string, example: ALIMENTACION }
+              total: { $ref: '#/components/schemas/Dinero' }
+              porcentaje: { type: number, format: double, example: 32.5 }
