@@ -168,6 +168,48 @@
       "arguments": {
         "x-queue-type": "classic"
       }
+    },
+    {
+      "name": "cuentas.consentimiento-otorgado",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "cuentas.consentimiento-otorgado"
+      }
+    },
+    {
+      "name": "cuentas.consentimiento-otorgado.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "consentimiento.datos-eliminados",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "consentimiento.datos-eliminados"
+      }
+    },
+    {
+      "name": "consentimiento.datos-eliminados.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     }
   ],
   "bindings": [
@@ -249,6 +291,46 @@
       "destination": "cuentas.consentimiento-revocado.dlq",
       "destination_type": "queue",
       "routing_key": "cuentas.consentimiento-revocado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "cuentas.consentimiento-revocado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.vencido",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "cuentas.consentimiento-otorgado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.otorgado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "cuentas.consentimiento-otorgado.dlq",
+      "destination_type": "queue",
+      "routing_key": "cuentas.consentimiento-otorgado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "consentimiento.datos-eliminados",
+      "destination_type": "queue",
+      "routing_key": "datos.eliminados",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "consentimiento.datos-eliminados.dlq",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.datos-eliminados",
       "arguments": {}
     }
   ]
