@@ -1,0 +1,255 @@
+{
+  "rabbit_version": "4.1.0",
+  "users": [
+    {
+      "name": "fintech",
+      "password_hash": "cgt+ugiP3BpUyXfkQEzPFHJnARsNFXjg1Zgs5OuVZoF/uO4S",
+      "hashing_algorithm": "rabbit_password_hashing_sha256",
+      "tags": [
+        "administrator"
+      ],
+      "limits": {}
+    }
+  ],
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "fintech",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "fm.movimientos",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "fm.alertas",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "fm.consentimientos",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "fm.dlx",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "recomendaciones.movimiento-nuevo",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "recomendaciones.movimiento-nuevo"
+      }
+    },
+    {
+      "name": "recomendaciones.movimiento-nuevo.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "detector.movimiento-nuevo",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "detector.movimiento-nuevo"
+      }
+    },
+    {
+      "name": "detector.movimiento-nuevo.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "alertas.movimiento-inusual",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "alertas.movimiento-inusual"
+      }
+    },
+    {
+      "name": "alertas.movimiento-inusual.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "notificador.alerta-creada",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "notificador.alerta-creada"
+      }
+    },
+    {
+      "name": "notificador.alerta-creada.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "cuentas.consentimiento-revocado",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "cuentas.consentimiento-revocado"
+      }
+    },
+    {
+      "name": "cuentas.consentimiento-revocado.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "fm.movimientos",
+      "vhost": "/",
+      "destination": "recomendaciones.movimiento-nuevo",
+      "destination_type": "queue",
+      "routing_key": "movimiento.nuevo",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "recomendaciones.movimiento-nuevo.dlq",
+      "destination_type": "queue",
+      "routing_key": "recomendaciones.movimiento-nuevo",
+      "arguments": {}
+    },
+    {
+      "source": "fm.movimientos",
+      "vhost": "/",
+      "destination": "detector.movimiento-nuevo",
+      "destination_type": "queue",
+      "routing_key": "movimiento.nuevo",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "detector.movimiento-nuevo.dlq",
+      "destination_type": "queue",
+      "routing_key": "detector.movimiento-nuevo",
+      "arguments": {}
+    },
+    {
+      "source": "fm.alertas",
+      "vhost": "/",
+      "destination": "alertas.movimiento-inusual",
+      "destination_type": "queue",
+      "routing_key": "movimiento.inusual",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "alertas.movimiento-inusual.dlq",
+      "destination_type": "queue",
+      "routing_key": "alertas.movimiento-inusual",
+      "arguments": {}
+    },
+    {
+      "source": "fm.alertas",
+      "vhost": "/",
+      "destination": "notificador.alerta-creada",
+      "destination_type": "queue",
+      "routing_key": "alerta.creada",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "notificador.alerta-creada.dlq",
+      "destination_type": "queue",
+      "routing_key": "notificador.alerta-creada",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "cuentas.consentimiento-revocado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.revocado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "cuentas.consentimiento-revocado.dlq",
+      "destination_type": "queue",
+      "routing_key": "cuentas.consentimiento-revocado",
+      "arguments": {}
+    }
+  ]
+}
