@@ -15,8 +15,9 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 |---|---|
 | [`infra/postgres`](infra/postgres) | Script que crea una base y un usuario por microservicio |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
+| [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos, modelo común y persistencia |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura y simular la caída de un banco |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco y ejecutar las pruebas de un servicio |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos y mensajería
@@ -49,6 +50,22 @@ Cada banco expone sus datos con un formato y una autenticación diferentes, como
 | Banco C | 8093 | Extracto CSV separado por `;` | Básica | `GET /extractos/{cuenta}.csv` |
 
 Cuentas de prueba: `2200456789` (Banco A), `0457812390` (Banco B) y `7788001122` (Banco C). Los datos incluyen un movimiento inusual de 1.850,00 USD a las 02:17 y suscripciones repetidas entre bancos, que sirven para probar las alertas y las recomendaciones.
+
+## Servicio de cuentas (`ms-cuentas`)
+
+Spring Boot 3.5 con Java 21. Integra los tres bancos y traduce sus respuestas a un modelo común (`SaldoBancario`, `MovimientoBancario`), de modo que el resto de la plataforma no depende del formato de cada banco.
+
+- **Adapter y Strategy.** Cada banco tiene su adaptador (`AdaptadorBancoA`, `AdaptadorBancoB`, `AdaptadorBancoC`) que implementa la interfaz `AdaptadorBanco`. El `SelectorAdaptadorBanco` entrega el que corresponde a la cuenta. Agregar un banco es crear un adaptador más.
+- **Errores homogéneos.** Los errores técnicos de los tres bancos se traducen a las mismas excepciones del dominio: banco no disponible (tiempo agotado o 5xx), credenciales rechazadas, cuenta inexistente o respuesta inválida.
+- **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, que es única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila. Sincronizar varias veces nunca duplica movimientos.
+- **LOPDP.** El número de cuenta se guarda cifrado con AES-256-GCM, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
+- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: tablas `cuenta_vinculada` y `movimiento`.
+
+**Pruebas:** 40 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y los repositorios y la prueba de punta a punta usan PostgreSQL 17 real con Testcontainers. No hace falta instalar Java ni Maven; se ejecutan dentro de Docker:
+
+```
+.\herramientas\probar-servicio.ps1 -Servicio ms-cuentas
+```
 
 ## Ejecución
 
