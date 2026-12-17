@@ -3,6 +3,7 @@ package ec.udla.fintech.cuentas.api;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ec.udla.fintech.cuentas.cache.CacheSaldos;
+import ec.udla.fintech.cuentas.dominio.BancoId;
 import ec.udla.fintech.cuentas.soporte.PruebaIntegracionBase;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,7 +61,7 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void vinculaListaYConsultaUnaCuentaSinExponerElNumero() throws Exception {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         MvcResult creada = mvc.perform(post("/v1/cuentas").header(CABECERA, titular.toString())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bancoId\":\"BANCO_A\",\"numeroCuenta\":\"2200456789\",\"alias\":\"Ahorros sueldo\"}"))
@@ -90,7 +91,7 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void rechazaDatosInvalidosCuentasDuplicadasYCuentasQueElBancoNoReconoce() throws Exception {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         mvc.perform(post("/v1/cuentas").header(CABECERA, titular.toString()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"bancoId\":\"BANCO_A\",\"numeroCuenta\":\"12-34\"}"))
                 .andExpect(status().isBadRequest())
@@ -108,7 +109,7 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void sincronizaYListaMovimientosPaginadosYFiltrados() throws Exception {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         String cuentaId = vincular(titular, "BANCO_A", "2200456789");
 
         MvcResult sincronizacion = mvc.perform(post("/v1/sincronizaciones").header(CABECERA, titular.toString()))
@@ -142,7 +143,7 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void conUnBancoCaidoLaSincronizacionEsParcialYElSaldoSaleDelRespaldo() throws Exception {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         vincular(titular, "BANCO_A", "2200456789");
         String cuentaB = vincular(titular, "BANCO_B", "0457812390");
         BANCO_B.stubFor(any(urlPathMatching("/bancob/.*")).atPriority(1).willReturn(aResponse().withStatus(503)));
@@ -163,7 +164,7 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void desvincularEliminaLaCuentaYSusMovimientos() throws Exception {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         String cuentaId = vincular(titular, "BANCO_C", "7788001122");
         mvc.perform(post("/v1/sincronizaciones").header(CABECERA, titular.toString())).andExpect(status().isAccepted());
 
