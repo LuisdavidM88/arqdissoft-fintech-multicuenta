@@ -22,6 +22,15 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:fintech}
     password: ${RABBITMQ_PASSWORD:fintech_dev}
+    listener:
+      simple:
+        prefetch: 10
+        # Tres intentos locales con espera creciente; después el mensaje va a su cola .dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
 
 server:
   port: 8081
