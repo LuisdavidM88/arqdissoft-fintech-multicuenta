@@ -124,7 +124,7 @@ services:
 
   ms-cuentas:
     build: ./services/ms-cuentas
-    image: fintech-multicuenta/ms-cuentas:0.2.0
+    image: fintech-multicuenta/ms-cuentas:0.3.0
     container_name: fm-ms-cuentas
     restart: unless-stopped
     environment:
@@ -154,6 +154,28 @@ services:
       banco-c:
         condition: service_healthy
     networks: [datos, bancos]
+
+  ms-consentimiento:
+    build: ./services/ms-consentimiento
+    image: fintech-multicuenta/ms-consentimiento:0.1.0
+    container_name: fm-ms-consentimiento
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      CONSENTIMIENTO_DB_PASSWORD: ${CONSENTIMIENTO_DB_PASSWORD:-consentimiento_dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+      CUENTAS_URL: http://ms-cuentas:8081
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    # No depende de ms-cuentas para arrancar: si ese servicio no responde, el derecho de acceso se entrega parcial
+    networks: [datos]
 
 volumes:
   postgres-datos:

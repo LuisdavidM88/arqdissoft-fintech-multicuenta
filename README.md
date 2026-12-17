@@ -16,6 +16,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`infra/postgres`](infra/postgres) | Script que crea una base y un usuario por microservicio |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
+| [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
 | [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco y ejecutar las pruebas de un servicio |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
@@ -35,7 +36,9 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | `fm.movimientos` | `movimiento.nuevo` | `recomendaciones.movimiento-nuevo`, `detector.movimiento-nuevo` |
 | `fm.alertas` | `movimiento.inusual` | `alertas.movimiento-inusual` |
 | `fm.alertas` | `alerta.creada` | `notificador.alerta-creada` |
-| `fm.consentimientos` | `consentimiento.revocado` | `cuentas.consentimiento-revocado` |
+| `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado` |
+| `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado` |
+| `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados` |
 
 Cada cola es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
 
@@ -62,7 +65,9 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 - **Errores homogéneos.** Los errores de los tres bancos se traducen a las mismas excepciones: banco no disponible (tiempo agotado, 5xx o circuito abierto), credenciales rechazadas, cuenta inexistente o respuesta inválida. La API responde con el esquema `Error` del contrato.
 - **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila.
 - **LOPDP.** El número de cuenta se guarda cifrado con AES-256-GCM, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). Al desvincular una cuenta se eliminan sus movimientos y su saldo en caché. El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
-- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento` y `sincronizacion`.
+- **Consentimiento.** El servicio guarda una copia local de los consentimientos que publica el servicio de consentimiento, así decide sin llamarlo en cada operación y sigue funcionando si ese servicio cae. Vincular una cuenta o consultar su saldo exige el alcance `SALDOS` vigente para el banco; sin él responde `422 SIN_CONSENTIMIENTO` y no llama al banco. Los movimientos solo se traen con el alcance `MOVIMIENTOS` (minimización). La fecha de vigencia se revisa también localmente, aunque todavía no llegue el evento de vencimiento.
+- **Revocación.** Al recibir `ConsentimientoRevocado` o `ConsentimientoVencido`, si ya no queda `SALDOS` vigente para ese banco se desvinculan sus cuentas y se borran sus movimientos y su saldo en caché; si solo se perdió `MOVIMIENTOS`, se borran los movimientos. Después publica `DatosEliminados` para que quede en la auditoría del titular. El consumidor es idempotente, acepta eventos fuera de orden (un estado terminado no se reabre) y, tras tres intentos fallidos, deja el mensaje en su cola `.dlq`.
+- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento`, `sincronizacion` y `autorizacion_banco`.
 
 | Endpoint | Uso |
 |---|---|
@@ -70,18 +75,57 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 | `POST /v1/cuentas` | Vincula una cuenta (confirma con el banco que existe) |
 | `GET /v1/cuentas/{id}`, `DELETE /v1/cuentas/{id}` | Consulta o desvincula una cuenta |
 | `GET /v1/cuentas/{id}/movimientos`, `GET /v1/movimientos` | Movimientos paginados, con filtros de fecha, banco y tipo |
-| `POST /v1/sincronizaciones`, `GET /v1/sincronizaciones/{id}` | Sincroniza y devuelve el estado por banco (`COMPLETADA`, `PARCIAL`, `FALLIDA`) |
+| `POST /v1/sincronizaciones`, `GET /v1/sincronizaciones/{id}` | Sincroniza y devuelve el estado por banco (`COMPLETADA`, `BANCO_NO_DISPONIBLE`, `SIN_CONSENTIMIENTO`) y el general (`COMPLETADA`, `PARCIAL`, `FALLIDA`) |
 | `GET /actuator/health`, `/actuator/circuitbreakers`, `/actuator/circuitbreakerevents`, `/actuator/prometheus` | Salud, estado de los circuitos y métricas |
 
 El titular se identifica con la cabecera `X-Titular-Id`, que en el despliegue completo pone el API Gateway después de validar el token. El servicio no se expone directamente a Internet.
 
-Limitación conocida: si RabbitMQ no está disponible justo al confirmar una sincronización, el evento se registra como error y se pierde. La mejora prevista es una tabla *outbox*.
+Limitación conocida: si RabbitMQ no está disponible justo al confirmar una sincronización, el evento `MovimientoNuevo` (o `DatosEliminados`) se registra como error y se pierde. El servicio de consentimiento ya usa una bandeja de salida (*outbox*) para sus eventos; la misma mejora queda prevista aquí.
 
-**Pruebas:** 61 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4 y RabbitMQ 4.1 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
+**Pruebas:** 69 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4 y RabbitMQ 4.1 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-cuentas
 ```
+
+## Servicio de consentimiento (`ms-consentimiento`)
+
+Spring Boot 3.5 con Java 21, en el puerto 8082. Registra las autorizaciones del titular para cada banco y atiende sus derechos sobre los datos personales (LOPDP).
+
+- **Consentimiento específico.** Cada consentimiento es para un banco, una finalidad (`CONSOLIDAR_SALDOS`, `RECOMENDAR_AHORRO`, `DETECTAR_MOVIMIENTOS_INUSUALES`) y un alcance (`SALDOS`, `MOVIMIENTOS`), con vigencia máxima de 12 meses y aceptación expresa de los términos. Solo puede haber uno vigente por banco y finalidad.
+- **Bandeja de salida (Transactional Outbox).** El cambio, su registro de auditoría y su evento se guardan en la misma transacción. Un relevo publica los eventos pendientes cada segundo, en orden, y solo los marca como publicados cuando RabbitMQ confirma que los recibió (*publisher confirms*). Si el broker cae, los eventos esperan en la tabla y salen cuando vuelve: una revocación nunca se pierde. Con varias réplicas, `FOR UPDATE SKIP LOCKED` reparte las filas sin publicar dos veces.
+- **Vencimiento.** Una tarea programada revisa cada hora los consentimientos cuya fecha pasó, los marca `VENCIDO` y publica `ConsentimientoVencido`.
+- **Derechos del titular.** Acceso (JSON) y portabilidad (CSV) con sus datos, consentimientos y cuentas; las cuentas las entrega el servicio de cuentas con un límite de 2 s, y si no responde la respuesta llega igual, marcada con la cabecera `X-Datos-Parciales`. Rectificación de nombre, correo y teléfono. Solicitudes de eliminación u oposición que atiende el rol soporte: una eliminación atendida revoca todos los consentimientos (el servicio de cuentas borra los datos bancarios) y elimina los datos de contacto.
+- **Auditoría.** Cada consulta, exportación, cambio y revocación queda registrada con su actor (`titular`, `soporte:{id}`, `sistema` o `servicio-cuentas`). La tabla es de solo inserción: un *trigger* de PostgreSQL impide modificar o borrar registros. El titular ve también cuándo un analista consultó su auditoría.
+- **Idempotencia.** `POST /v1/consentimientos` y `POST /v1/titular/solicitudes` aceptan la cabecera `Idempotency-Key`: si la app móvil reintenta, recibe el mismo recurso sin duplicarlo.
+
+| Endpoint | Uso |
+|---|---|
+| `GET /v1/consentimientos`, `POST /v1/consentimientos` | Lista u otorga consentimientos |
+| `GET /v1/consentimientos/{id}`, `DELETE /v1/consentimientos/{id}` | Consulta o revoca (202: el borrado en cuentas sigue de forma asíncrona) |
+| `GET /v1/titular/datos?formato=json\|csv`, `PATCH /v1/titular/datos` | Acceso, portabilidad y rectificación |
+| `GET /v1/titular/solicitudes`, `POST /v1/titular/solicitudes`, `PATCH /v1/titular/solicitudes/{id}` | Eliminación y oposición (atender: solo rol soporte) |
+| `GET /v1/titular/auditoria` | Registro de accesos (el rol soporte indica `titularId`) |
+| `GET /actuator/health`, `/actuator/prometheus` | Salud y métricas |
+
+El rol llega en la cabecera `X-Rol` (`cliente` o `soporte`) junto a `X-Titular-Id`; en el despliegue completo ambas las pone el API Gateway a partir del token.
+
+Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `solicitud`, `registro_auditoria`, `evento_saliente` y `llave_idempotencia`.
+
+**Pruebas:** 18 pruebas automáticas con PostgreSQL 17 y RabbitMQ 4.1 reales (Testcontainers) y el servicio de cuentas simulado con WireMock:
+
+```
+.\herramientas\probar-servicio.ps1 -Servicio ms-consentimiento
+```
+
+### Flujo de revocación
+
+1. El titular revoca el consentimiento del banco B: `DELETE /v1/consentimientos/{id}` responde 202.
+2. El servicio de consentimiento guarda la revocación, su auditoría y el evento en una sola transacción.
+3. El relevo publica `ConsentimientoRevocado` en `fm.consentimientos` y espera la confirmación de RabbitMQ.
+4. El servicio de cuentas lo recibe en `cuentas.consentimiento-revocado`, desvincula las cuentas del banco B y borra sus movimientos y su saldo en Redis.
+5. Publica `DatosEliminados` con cuántas cuentas y movimientos borró.
+6. El servicio de consentimiento lo registra en la auditoría del titular como `ELIMINACION` del actor `servicio-cuentas`.
 
 ## Ejecución
 
@@ -92,7 +136,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-El servicio de cuentas queda en http://localhost:8081.
+El servicio de cuentas queda en http://localhost:8081 y el de consentimiento en http://localhost:8082.
 
 Verificación de toda la infraestructura (PowerShell, desde la raíz del repositorio):
 
