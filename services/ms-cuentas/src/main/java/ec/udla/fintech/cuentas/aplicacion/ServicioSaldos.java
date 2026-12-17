@@ -25,6 +25,7 @@ import java.util.Optional;
  *   <li>Respaldo: si el banco no responde o su circuito está abierto, el último saldo guardado en
  *       PostgreSQL, marcado como CACHE y no reciente.</li>
  * </ol>
+ * Antes de todo se revisa que el consentimiento con alcance SALDOS siga vigente.
  * La llamada al banco se hace fuera de cualquier transacción para no retener conexiones a la base.
  */
 @Service
@@ -36,18 +37,28 @@ public class ServicioSaldos {
     private final ProtectorNumeroCuenta protector;
     private final CacheSaldos cache;
     private final CuentaVinculadaRepositorio cuentas;
+    private final ControlConsentimientos consentimientos;
     private final Clock reloj;
 
     public ServicioSaldos(SelectorAdaptadorBanco selector, ProtectorNumeroCuenta protector, CacheSaldos cache,
-                          CuentaVinculadaRepositorio cuentas, Clock reloj) {
+                          CuentaVinculadaRepositorio cuentas, ControlConsentimientos consentimientos, Clock reloj) {
         this.selector = selector;
         this.protector = protector;
         this.cache = cache;
         this.cuentas = cuentas;
+        this.consentimientos = consentimientos;
         this.reloj = reloj;
     }
 
     public SaldoConsultado consultar(CuentaVinculada cuenta) {
+        if (!consentimientos.permiteSaldos(cuenta.getTitularId(), cuenta.getBancoId())) {
+            // El consentimiento venció y aún no llega su evento: no se consulta el banco ni se usa la caché
+            Dinero ultimo = cuenta.ultimoSaldo();
+            if (ultimo == null) {
+                throw new SinConsentimientoException(cuenta.getBancoId());
+            }
+            return new SaldoConsultado(ultimo, FuenteSaldo.CACHE, false, cuenta.getSaldoObtenidoEn(), "SIN_CONSENTIMIENTO");
+        }
         Optional<SaldoEnCache> enCache = cache.leer(cuenta.getId());
         if (enCache.isPresent()) {
             return new SaldoConsultado(enCache.get().saldo(), FuenteSaldo.BANCO, true, enCache.get().obtenidoEn(), "REDIS");

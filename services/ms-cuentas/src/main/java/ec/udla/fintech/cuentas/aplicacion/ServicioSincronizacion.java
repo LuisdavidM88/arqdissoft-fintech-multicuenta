@@ -21,8 +21,8 @@ import java.util.UUID;
 
 /**
  * Sincroniza todas las cuentas activas de un titular. Cada cuenta va en su propia transacción: si un
- * banco está caído (o su circuito abierto), los demás bancos igual se sincronizan y el resultado queda
- * PARCIAL.
+ * banco está caído (o su circuito abierto) o ya no hay consentimiento para él, los demás bancos igual se
+ * sincronizan y el resultado queda PARCIAL.
  */
 @Service
 public class ServicioSincronizacion {
@@ -43,7 +43,7 @@ public class ServicioSincronizacion {
     public Sincronizacion sincronizarTitular(UUID titularId, Collection<BancoId> bancos) {
         Instant inicio = reloj.instant();
         Map<BancoId, int[]> nuevosPorBanco = new EnumMap<>(BancoId.class);
-        Map<BancoId, Boolean> fallaPorBanco = new EnumMap<>(BancoId.class);
+        Map<BancoId, String> fallaPorBanco = new EnumMap<>(BancoId.class);
         for (CuentaVinculada cuenta : servicioCuentas.listar(titularId)) {
             BancoId banco = cuenta.getBancoId();
             if (bancos != null && !bancos.isEmpty() && !bancos.contains(banco)) {
@@ -52,14 +52,17 @@ public class ServicioSincronizacion {
             nuevosPorBanco.putIfAbsent(banco, new int[1]);
             try {
                 nuevosPorBanco.get(banco)[0] += servicioCuentas.sincronizar(cuenta.getId()).cantidadNuevos();
+            } catch (SinConsentimientoException e) {
+                LOG.info("La cuenta {} no se sincroniza: no hay consentimiento vigente para {}", cuenta.getId(), banco);
+                fallaPorBanco.put(banco, ResultadoBanco.SIN_CONSENTIMIENTO);
             } catch (IntegracionBancariaException e) {
                 LOG.warn("No se pudo sincronizar la cuenta {} del {}: {}", cuenta.getId(), banco, e.getMessage());
-                fallaPorBanco.put(banco, true);
+                fallaPorBanco.putIfAbsent(banco, ResultadoBanco.BANCO_NO_DISPONIBLE);
             }
         }
         List<ResultadoBanco> resultados = new ArrayList<>();
         nuevosPorBanco.forEach((banco, nuevos) -> resultados.add(new ResultadoBanco(banco,
-                fallaPorBanco.containsKey(banco) ? ResultadoBanco.BANCO_NO_DISPONIBLE : ResultadoBanco.COMPLETADA,
+                fallaPorBanco.getOrDefault(banco, ResultadoBanco.COMPLETADA),
                 nuevos[0])));
         return sincronizaciones.save(Sincronizacion.terminada(titularId, inicio, reloj.instant(), resultados));
     }

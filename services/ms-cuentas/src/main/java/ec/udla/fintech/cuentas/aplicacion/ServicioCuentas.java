@@ -45,28 +45,32 @@ public class ServicioCuentas {
     private final ProtectorNumeroCuenta protector;
     private final CacheSaldos cache;
     private final ApplicationEventPublisher eventos;
+    private final ControlConsentimientos consentimientos;
     private final Clock reloj;
 
     public ServicioCuentas(CuentaVinculadaRepositorio cuentas, MovimientoRegistradoRepositorio movimientos,
                            SelectorAdaptadorBanco selector, ProtectorNumeroCuenta protector, CacheSaldos cache,
-                           ApplicationEventPublisher eventos, Clock reloj) {
+                           ApplicationEventPublisher eventos, ControlConsentimientos consentimientos, Clock reloj) {
         this.cuentas = cuentas;
         this.movimientos = movimientos;
         this.selector = selector;
         this.protector = protector;
         this.cache = cache;
         this.eventos = eventos;
+        this.consentimientos = consentimientos;
         this.reloj = reloj;
     }
 
     /**
-     * Vincula una cuenta después de confirmar con el banco que existe. El número se guarda cifrado.
+     * Vincula una cuenta después de confirmar con el banco que existe. Exige un consentimiento vigente con el
+     * alcance SALDOS para ese banco. El número se guarda cifrado.
      */
     @Transactional
     public CuentaVinculada vincular(UUID titularId, BancoId banco, String numeroCuenta, String alias) {
         if (numeroCuenta == null || !NUMERO_VALIDO.matcher(numeroCuenta).matches()) {
             throw new IllegalArgumentException("El número de cuenta debe tener entre 10 y 20 dígitos");
         }
+        consentimientos.exigirSaldos(titularId, banco);
         String huella = protector.huella(numeroCuenta);
         if (cuentas.existsByTitularIdAndBancoIdAndNumeroHuellaAndEstado(titularId, banco, huella, EstadoCuenta.ACTIVA)) {
             throw new CuentaYaVinculadaException();
@@ -107,17 +111,24 @@ public class ServicioCuentas {
      * Trae saldo y movimientos del banco, guarda solo los movimientos que no estaban (idempotente),
      * actualiza el último saldo y emite un evento MovimientoNuevo por cada movimiento nuevo, que se publica
      * en RabbitMQ cuando la transacción se confirma. Si el banco falla no se guarda ni se publica nada.
+     * Respeta el consentimiento: sin SALDOS no se consulta el banco y sin MOVIMIENTOS solo se trae el saldo.
      */
     @Transactional
     public ResultadoSincronizacion sincronizar(UUID cuentaId) {
         CuentaVinculada cuenta = cuentas.findById(cuentaId)
                 .filter(CuentaVinculada::estaActiva)
                 .orElseThrow(() -> new CuentaNoVinculadaException(cuentaId));
+        Set<String> alcance = consentimientos.alcance(cuenta.getTitularId(), cuenta.getBancoId());
+        if (!alcance.contains(ControlConsentimientos.SALDOS)) {
+            throw new SinConsentimientoException(cuenta.getBancoId());
+        }
         String numeroCuenta = protector.descifrar(cuenta.getNumeroCifrado());
         AdaptadorBanco adaptador = selector.para(cuenta.getBancoId());
 
         SaldoBancario saldo = adaptador.consultarSaldo(numeroCuenta);
-        List<MovimientoBancario> recibidos = adaptador.consultarMovimientos(numeroCuenta);
+        List<MovimientoBancario> recibidos = alcance.contains(ControlConsentimientos.MOVIMIENTOS)
+                ? adaptador.consultarMovimientos(numeroCuenta)
+                : List.of();
 
         Map<String, MovimientoBancario> unicos = new LinkedHashMap<>();
         recibidos.forEach(m -> unicos.putIfAbsent(m.idExterno(), m));
@@ -138,6 +149,26 @@ public class ServicioCuentas {
             eventos.publishEvent(new MovimientosRegistrados(crearEventos(cuenta, nuevos, ahora)));
         }
         return new ResultadoSincronizacion(cuentaId, cuenta.getBancoId(), saldo.disponible(), recibidos.size(), nuevos);
+    }
+
+    /**
+     * Borra los datos de un banco cuyo consentimiento terminó. Con soloMovimientos=false además desvincula las
+     * cuentas y borra su saldo en caché.
+     */
+    @Transactional
+    public ResultadoEliminacion eliminarDatosDeBanco(UUID titularId, BancoId banco, boolean soloMovimientos) {
+        int cuentasEliminadas = 0;
+        int movimientosEliminados = 0;
+        for (CuentaVinculada cuenta : cuentas.findByTitularIdAndBancoIdAndEstado(titularId, banco, EstadoCuenta.ACTIVA)) {
+            movimientosEliminados += movimientos.eliminarDeCuenta(cuenta.getId());
+            if (!soloMovimientos) {
+                cuenta.revocar();
+                cuentas.save(cuenta);
+                cache.borrar(cuenta.getId());
+                cuentasEliminadas++;
+            }
+        }
+        return new ResultadoEliminacion(cuentasEliminadas, movimientosEliminados);
     }
 
     /** Arma los eventos con el gasto de la cuenta en los 30 días anteriores a cada movimiento. */
