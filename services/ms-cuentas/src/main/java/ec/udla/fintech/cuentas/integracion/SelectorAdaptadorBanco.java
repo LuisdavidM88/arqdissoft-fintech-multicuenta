@@ -1,7 +1,6 @@
 package ec.udla.fintech.cuentas.integracion;
 
 import ec.udla.fintech.cuentas.dominio.BancoId;
-import org.springframework.stereotype.Component;
 
 import java.util.Collections;
 import java.util.EnumMap;
@@ -11,9 +10,9 @@ import java.util.Set;
 
 /**
  * Contexto del patrón Strategy: recibe todos los adaptadores registrados y entrega el que corresponde al
- * banco de la cuenta. Agregar un banco nuevo es crear otro adaptador, sin tocar esta clase.
+ * banco de la cuenta. Agregar un banco nuevo es crear otro adaptador, sin tocar esta
+ * clase. Se registra en ConfiguracionAdaptadores con los adaptadores ya protegidos.
  */
-@Component
 public class SelectorAdaptadorBanco {
 
     private final Map<BancoId, AdaptadorBanco> adaptadores = new EnumMap<>(BancoId.class);
