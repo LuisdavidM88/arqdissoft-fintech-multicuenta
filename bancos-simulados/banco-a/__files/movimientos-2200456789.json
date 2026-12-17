@@ -1,0 +1,113 @@
+{
+  "accountNumber": "2200456789",
+  "items": [
+    {
+      "txnId": "A-20261201-001",
+      "bookingDate": "2026-12-01T09:05:00-05:00",
+      "amount": 1450.0,
+      "currency": "USD",
+      "description": "ACREDITACION NOMINA"
+    },
+    {
+      "txnId": "A-20261202-002",
+      "bookingDate": "2026-12-02T18:22:00-05:00",
+      "amount": -86.45,
+      "currency": "USD",
+      "description": "SUPERMAXI EL BOSQUE",
+      "merchant": {
+        "name": "Supermaxi",
+        "mcc": "5411"
+      }
+    },
+    {
+      "txnId": "A-20261203-003",
+      "bookingDate": "2026-12-03T07:10:00-05:00",
+      "amount": -10.99,
+      "currency": "USD",
+      "description": "NETFLIX.COM",
+      "merchant": {
+        "name": "Netflix",
+        "mcc": "4899"
+      }
+    },
+    {
+      "txnId": "A-20261205-004",
+      "bookingDate": "2026-12-05T21:40:00-05:00",
+      "amount": -7.8,
+      "currency": "USD",
+      "description": "UBER TRIP",
+      "merchant": {
+        "name": "Uber",
+        "mcc": "4121"
+      }
+    },
+    {
+      "txnId": "A-20261207-005",
+      "bookingDate": "2026-12-07T08:15:00-05:00",
+      "amount": -25.0,
+      "currency": "USD",
+      "description": "PRIMAX GASOLINERA",
+      "merchant": {
+        "name": "Primax",
+        "mcc": "5541"
+      }
+    },
+    {
+      "txnId": "A-20261209-006",
+      "bookingDate": "2026-12-09T12:00:00-05:00",
+      "amount": -5.99,
+      "currency": "USD",
+      "description": "SPOTIFY P1A2B3",
+      "merchant": {
+        "name": "Spotify",
+        "mcc": "4899"
+      }
+    },
+    {
+      "txnId": "A-20261210-007",
+      "bookingDate": "2026-12-10T19:31:00-05:00",
+      "amount": -18.6,
+      "currency": "USD",
+      "description": "FYBECA CCI",
+      "merchant": {
+        "name": "Fybeca",
+        "mcc": "5912"
+      }
+    },
+    {
+      "txnId": "A-20261212-008",
+      "bookingDate": "2026-12-12T11:47:00-05:00",
+      "amount": -42.3,
+      "currency": "USD",
+      "description": "KYWI CUMBAYA",
+      "merchant": {
+        "name": "Kywi",
+        "mcc": "5200"
+      }
+    },
+    {
+      "txnId": "A-20261214-009",
+      "bookingDate": "2026-12-14T02:17:00-05:00",
+      "amount": -1850.0,
+      "currency": "USD",
+      "description": "TECNO IMPORT ONLINE",
+      "merchant": {
+        "name": "Tecno Import",
+        "mcc": "5732"
+      }
+    },
+    {
+      "txnId": "A-20261215-010",
+      "bookingDate": "2026-12-15T17:05:00-05:00",
+      "amount": -73.1,
+      "currency": "USD",
+      "description": "SUPERMAXI EL BOSQUE",
+      "merchant": {
+        "name": "Supermaxi",
+        "mcc": "5411"
+      }
+    }
+  ],
+  "page": 1,
+  "totalItems": 10
+}

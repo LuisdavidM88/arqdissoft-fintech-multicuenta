@@ -1,0 +1,8 @@
+{
+  "accountNumber": "2200456789",
+  "accountType": "SAVINGS",
+  "currency": "USD",
+  "availableBalance": 1380.77,
+  "ledgerBalance": 1380.77,
+  "asOf": "{{now}}"
+}
