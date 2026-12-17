@@ -3,6 +3,7 @@ package ec.udla.fintech.cuentas.api;
 import ec.udla.fintech.cuentas.aplicacion.CuentaNoVinculadaException;
 import ec.udla.fintech.cuentas.aplicacion.CuentaYaVinculadaException;
 import ec.udla.fintech.cuentas.aplicacion.RecursoNoEncontradoException;
+import ec.udla.fintech.cuentas.aplicacion.SinConsentimientoException;
 import ec.udla.fintech.cuentas.dominio.BancoNoDisponibleException;
 import ec.udla.fintech.cuentas.dominio.CuentaNoEncontradaEnBancoException;
 import ec.udla.fintech.cuentas.dominio.IntegracionBancariaException;
@@ -43,6 +44,12 @@ public class ManejadorErrores {
     @ExceptionHandler(CuentaYaVinculadaException.class)
     ResponseEntity<Respuestas.Error> conflicto(Exception e, HttpServletRequest peticion) {
         return error(HttpStatus.CONFLICT, "CUENTA_YA_VINCULADA", "Esa cuenta ya está vinculada.", null, peticion);
+    }
+
+    @ExceptionHandler(SinConsentimientoException.class)
+    ResponseEntity<Respuestas.Error> sinConsentimiento(SinConsentimientoException e, HttpServletRequest peticion) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, "SIN_CONSENTIMIENTO",
+                "No hay un consentimiento vigente para este banco.", String.valueOf(e.getBanco()), peticion);
     }
 
     @ExceptionHandler(CuentaNoEncontradaEnBancoException.class)
