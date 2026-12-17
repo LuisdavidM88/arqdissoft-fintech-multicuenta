@@ -1,0 +1,25 @@
+{
+  "name": "Banco B - saldo de la cuenta 0457812390",
+  "priority": 1,
+  "request": {
+    "method": "GET",
+    "urlPath": "/bancob/servicios/saldo",
+    "queryParameters": {
+      "cuenta": {
+        "equalTo": "0457812390"
+      }
+    },
+    "headers": {
+      "X-Api-Key": {
+        "equalTo": "clave-banco-b"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/xml; charset=UTF-8"
+    },
+    "bodyFileName": "saldo-0457812390.xml"
+  }
+}

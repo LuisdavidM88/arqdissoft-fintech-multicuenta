@@ -1,0 +1,20 @@
+{
+  "name": "Banco B - cuenta que no existe",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/bancob/servicios/(saldo|movimientos)",
+    "headers": {
+      "X-Api-Key": {
+        "equalTo": "clave-banco-b"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/xml; charset=UTF-8"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Error>\n  <Codigo>B-404</Codigo>\n  <Mensaje>Cuenta no registrada</Mensaje>\n</Error>\n"
+  }
+}
