@@ -66,7 +66,7 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void publicaUnEventoPorCadaMovimientoNuevoConSuContextoDeGasto() throws IOException {
-        UUID titular = UUID.randomUUID();
+        UUID titular = autorizado(BancoId.values());
         CuentaVinculada cuenta = servicio.vincular(titular, BancoId.BANCO_A, "2200456789", null);
 
         servicio.sincronizar(cuenta.getId());
@@ -95,7 +95,7 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void noPublicaNadaCuandoNoHayMovimientosNuevos() {
-        CuentaVinculada cuenta = servicio.vincular(UUID.randomUUID(), BancoId.BANCO_C, "7788001122", null);
+        CuentaVinculada cuenta = servicio.vincular(autorizado(BancoId.BANCO_C), BancoId.BANCO_C, "7788001122", null);
         servicio.sincronizar(cuenta.getId());
         assertThat(recibirTodos(2000)).hasSize(7);
 
@@ -106,7 +106,7 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
 
     @Test
     void noPublicaNadaSiLaSincronizacionFalla() {
-        CuentaVinculada cuenta = servicio.vincular(UUID.randomUUID(), BancoId.BANCO_A, "2200456789", null);
+        CuentaVinculada cuenta = servicio.vincular(autorizado(BancoId.BANCO_A), BancoId.BANCO_A, "2200456789", null);
         BANCO_A.stubFor(any(urlPathMatching("/api/v2/.*/transactions")).atPriority(1)
                 .willReturn(aResponse().withStatus(503)));
 
