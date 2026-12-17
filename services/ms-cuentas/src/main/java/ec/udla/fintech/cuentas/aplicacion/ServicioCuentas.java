@@ -1,8 +1,12 @@
 package ec.udla.fintech.cuentas.aplicacion;
 
+import ec.udla.fintech.cuentas.cache.CacheSaldos;
 import ec.udla.fintech.cuentas.dominio.BancoId;
 import ec.udla.fintech.cuentas.dominio.MovimientoBancario;
 import ec.udla.fintech.cuentas.dominio.SaldoBancario;
+import ec.udla.fintech.cuentas.dominio.TipoMovimiento;
+import ec.udla.fintech.cuentas.eventos.EventoMovimientoNuevo;
+import ec.udla.fintech.cuentas.eventos.MovimientosRegistrados;
 import ec.udla.fintech.cuentas.integracion.AdaptadorBanco;
 import ec.udla.fintech.cuentas.integracion.SelectorAdaptadorBanco;
 import ec.udla.fintech.cuentas.persistencia.CuentaVinculada;
@@ -11,11 +15,16 @@ import ec.udla.fintech.cuentas.persistencia.EstadoCuenta;
 import ec.udla.fintech.cuentas.persistencia.MovimientoRegistrado;
 import ec.udla.fintech.cuentas.persistencia.MovimientoRegistradoRepositorio;
 import ec.udla.fintech.cuentas.seguridad.ProtectorNumeroCuenta;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,24 +32,30 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
-/** Casos de uso del servicio de cuentas: vincular una cuenta y sincronizar sus movimientos. */
+/** Casos de uso del servicio de cuentas: vincular, consultar, desvincular y sincronizar. */
 @Service
 public class ServicioCuentas {
 
     private static final Pattern NUMERO_VALIDO = Pattern.compile("^[0-9]{10,20}$");
+    private static final Duration VENTANA_PROMEDIO = Duration.ofDays(30);
 
     private final CuentaVinculadaRepositorio cuentas;
     private final MovimientoRegistradoRepositorio movimientos;
     private final SelectorAdaptadorBanco selector;
     private final ProtectorNumeroCuenta protector;
+    private final CacheSaldos cache;
+    private final ApplicationEventPublisher eventos;
     private final Clock reloj;
 
     public ServicioCuentas(CuentaVinculadaRepositorio cuentas, MovimientoRegistradoRepositorio movimientos,
-                           SelectorAdaptadorBanco selector, ProtectorNumeroCuenta protector, Clock reloj) {
+                           SelectorAdaptadorBanco selector, ProtectorNumeroCuenta protector, CacheSaldos cache,
+                           ApplicationEventPublisher eventos, Clock reloj) {
         this.cuentas = cuentas;
         this.movimientos = movimientos;
         this.selector = selector;
         this.protector = protector;
+        this.cache = cache;
+        this.eventos = eventos;
         this.reloj = reloj;
     }
 
@@ -61,12 +76,37 @@ public class ServicioCuentas {
         CuentaVinculada cuenta = CuentaVinculada.nueva(titularId, banco, saldo.tipoCuenta(),
                 protector.cifrar(numeroCuenta), huella, ProtectorNumeroCuenta.enmascarar(numeroCuenta), alias, ahora);
         cuenta.registrarSaldo(saldo, ahora);
-        return cuentas.save(cuenta);
+        CuentaVinculada guardada = cuentas.save(cuenta);
+        cache.guardar(guardada.getId(), saldo.disponible(), ahora);
+        return guardada;
+    }
+
+    @Transactional(readOnly = true)
+    public List<CuentaVinculada> listar(UUID titularId) {
+        return cuentas.findByTitularIdAndEstadoOrderByVinculadaEnAsc(titularId, EstadoCuenta.ACTIVA);
+    }
+
+    /** Devuelve la cuenta solo si existe, está activa y pertenece al titular. */
+    @Transactional(readOnly = true)
+    public CuentaVinculada obtener(UUID titularId, UUID cuentaId) {
+        return cuentas.findByIdAndTitularIdAndEstado(cuentaId, titularId, EstadoCuenta.ACTIVA)
+                .orElseThrow(() -> new CuentaNoVinculadaException(cuentaId));
+    }
+
+    /** Desvincula la cuenta y elimina sus movimientos y su saldo en caché (LOPDP: supresión). */
+    @Transactional
+    public void desvincular(UUID titularId, UUID cuentaId) {
+        CuentaVinculada cuenta = obtener(titularId, cuentaId);
+        movimientos.eliminarDeCuenta(cuentaId);
+        cuenta.revocar();
+        cuentas.save(cuenta);
+        cache.borrar(cuentaId);
     }
 
     /**
-     * Trae saldo y movimientos del banco, guarda solo los movimientos que no estaban (idempotente) y
-     * actualiza el último saldo conocido. Si el banco falla no se guarda nada.
+     * Trae saldo y movimientos del banco, guarda solo los movimientos que no estaban (idempotente),
+     * actualiza el último saldo y emite un evento MovimientoNuevo por cada movimiento nuevo, que se publica
+     * en RabbitMQ cuando la transacción se confirma. Si el banco falla no se guarda ni se publica nada.
      */
     @Transactional
     public ResultadoSincronizacion sincronizar(UUID cuentaId) {
@@ -92,6 +132,36 @@ public class ServicioCuentas {
                 .toList();
         movimientos.saveAll(nuevos);
         cuenta.registrarSaldo(saldo, ahora);
+        cache.guardar(cuentaId, saldo.disponible(), ahora);
+
+        if (!nuevos.isEmpty()) {
+            eventos.publishEvent(new MovimientosRegistrados(crearEventos(cuenta, nuevos, ahora)));
+        }
         return new ResultadoSincronizacion(cuentaId, cuenta.getBancoId(), saldo.disponible(), recibidos.size(), nuevos);
+    }
+
+    /** Arma los eventos con el gasto de la cuenta en los 30 días anteriores a cada movimiento. */
+    private List<EventoMovimientoNuevo> crearEventos(CuentaVinculada cuenta, List<MovimientoRegistrado> nuevos,
+                                                     Instant ahora) {
+        Instant masAntiguo = nuevos.stream().map(MovimientoRegistrado::getFecha).min(Comparator.naturalOrder()).orElseThrow();
+        Instant masReciente = nuevos.stream().map(MovimientoRegistrado::getFecha).max(Comparator.naturalOrder()).orElseThrow();
+        List<MovimientoRegistrado> debitos = movimientos.findByCuentaIdAndTipoAndFechaBetween(
+                cuenta.getId(), TipoMovimiento.DEBITO, masAntiguo.minus(VENTANA_PROMEDIO), masReciente);
+
+        return nuevos.stream().map(m -> {
+            Instant inicio = m.getFecha().minus(VENTANA_PROMEDIO);
+            List<BigDecimal> previos = debitos.stream()
+                    .filter(d -> !d.getId().equals(m.getId()))
+                    .filter(d -> !d.getFecha().isBefore(inicio) && d.getFecha().isBefore(m.getFecha()))
+                    .map(d -> d.getImporte().monto())
+                    .toList();
+            BigDecimal promedio = previos.isEmpty() ? null
+                    : previos.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                    .divide(BigDecimal.valueOf(previos.size()), 2, RoundingMode.HALF_UP);
+            return new EventoMovimientoNuevo(UUID.randomUUID(), EventoMovimientoNuevo.TIPO, 1, ahora,
+                    cuenta.getTitularId(), cuenta.getId(), cuenta.getBancoId(), m.getId(), m.getIdExterno(),
+                    m.getFecha(), m.getTipo(), m.getImporte().monto(), m.getImporte().moneda(), m.getDescripcion(),
+                    m.getComercio(), new EventoMovimientoNuevo.ContextoGasto(previos.size(), promedio));
+        }).toList();
     }
 }
