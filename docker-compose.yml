@@ -1,7 +1,7 @@
 name: fintech-multicuenta
 
 # Capas de datos, mensajería y bancos simulados de la plataforma.
-# Los microservicios, el gateway, Keycloak y Vault se agregan a este archivo en las siguientes etapas.
+# Los demás microservicios, el gateway, Keycloak y Vault se agregan a este archivo en las siguientes etapas.
 
 services:
   postgres:
@@ -121,6 +121,39 @@ services:
       timeout: 5s
       retries: 5
     networks: [bancos]
+
+  ms-cuentas:
+    build: ./services/ms-cuentas
+    image: fintech-multicuenta/ms-cuentas:0.2.0
+    container_name: fm-ms-cuentas
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      CUENTAS_DB_PASSWORD: ${CUENTAS_DB_PASSWORD:-cuentas_dev}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+      BANCO_A_URL: http://banco-a:8080
+      BANCO_B_URL: http://banco-b:8080
+      BANCO_C_URL: http://banco-c:8080
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      banco-a:
+        condition: service_healthy
+      banco-b:
+        condition: service_healthy
+      banco-c:
+        condition: service_healthy
+    networks: [datos, bancos]
 
 volumes:
   postgres-datos:

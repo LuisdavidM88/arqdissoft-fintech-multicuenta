@@ -15,7 +15,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 |---|---|
 | [`infra/postgres`](infra/postgres) | Script que crea una base y un usuario por microservicio |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
-| [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos, modelo común y persistencia |
+| [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
 | [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco y ejecutar las pruebas de un servicio |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
@@ -53,15 +53,31 @@ Cuentas de prueba: `2200456789` (Banco A), `0457812390` (Banco B) y `7788001122`
 
 ## Servicio de cuentas (`ms-cuentas`)
 
-Spring Boot 3.5 con Java 21. Integra los tres bancos y traduce sus respuestas a un modelo común (`SaldoBancario`, `MovimientoBancario`), de modo que el resto de la plataforma no depende del formato de cada banco.
+Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a un modelo común (`SaldoBancario`, `MovimientoBancario`) y expone la API de cuentas, movimientos y sincronizaciones del contrato. Corre en Docker en el puerto 8081.
 
-- **Adapter y Strategy.** Cada banco tiene su adaptador (`AdaptadorBancoA`, `AdaptadorBancoB`, `AdaptadorBancoC`) que implementa la interfaz `AdaptadorBanco`. El `SelectorAdaptadorBanco` entrega el que corresponde a la cuenta. Agregar un banco es crear un adaptador más.
-- **Errores homogéneos.** Los errores técnicos de los tres bancos se traducen a las mismas excepciones del dominio: banco no disponible (tiempo agotado o 5xx), credenciales rechazadas, cuenta inexistente o respuesta inválida.
-- **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, que es única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila. Sincronizar varias veces nunca duplica movimientos.
-- **LOPDP.** El número de cuenta se guarda cifrado con AES-256-GCM, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
-- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: tablas `cuenta_vinculada` y `movimiento`.
+- **Adapter y Strategy.** Cada banco tiene su adaptador (`AdaptadorBancoA`, `AdaptadorBancoB`, `AdaptadorBancoC`) que implementa `AdaptadorBanco`; el `SelectorAdaptadorBanco` entrega el que corresponde a la cuenta. Agregar un banco es crear un adaptador más.
+- **Circuit Breaker por banco (Resilience4j).** Cada adaptador está envuelto por un decorador (`AdaptadorBancoResiliente`) con su propio circuito y un reintento. El circuito de un banco se abre con 50 % de fallas en las últimas 10 llamadas (mínimo 5), queda abierto 30 s y luego prueba 3 llamadas. Si cae el banco B, los bancos A y C siguen funcionando. Cada llamada tiene un límite de 3 s.
+- **Caché y respaldo.** El saldo se guarda 5 minutos en Redis (Cache-Aside) y mientras tanto no se consulta al banco. Si el banco no responde o su circuito está abierto, se muestra el último saldo guardado en PostgreSQL con `fuenteSaldo: CACHE`. Si Redis falla, el servicio sigue sin caché.
+- **Eventos.** Cada movimiento nuevo se publica como `MovimientoNuevo` en el exchange `fm.movimientos`, solo después de confirmarse la transacción. El evento incluye el promedio de gasto de los 30 días anteriores para que el detector pueda comparar sin consultar otra base, y un `idEvento` para que los consumidores no lo procesen dos veces. No lleva el número de cuenta.
+- **Errores homogéneos.** Los errores de los tres bancos se traducen a las mismas excepciones: banco no disponible (tiempo agotado, 5xx o circuito abierto), credenciales rechazadas, cuenta inexistente o respuesta inválida. La API responde con el esquema `Error` del contrato.
+- **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila.
+- **LOPDP.** El número de cuenta se guarda cifrado con AES-256-GCM, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). Al desvincular una cuenta se eliminan sus movimientos y su saldo en caché. El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
+- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento` y `sincronizacion`.
 
-**Pruebas:** 40 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y los repositorios y la prueba de punta a punta usan PostgreSQL 17 real con Testcontainers. No hace falta instalar Java ni Maven; se ejecutan dentro de Docker:
+| Endpoint | Uso |
+|---|---|
+| `GET /v1/cuentas` | Cuentas del titular con saldo, fuente del saldo y saldo consolidado |
+| `POST /v1/cuentas` | Vincula una cuenta (confirma con el banco que existe) |
+| `GET /v1/cuentas/{id}`, `DELETE /v1/cuentas/{id}` | Consulta o desvincula una cuenta |
+| `GET /v1/cuentas/{id}/movimientos`, `GET /v1/movimientos` | Movimientos paginados, con filtros de fecha, banco y tipo |
+| `POST /v1/sincronizaciones`, `GET /v1/sincronizaciones/{id}` | Sincroniza y devuelve el estado por banco (`COMPLETADA`, `PARCIAL`, `FALLIDA`) |
+| `GET /actuator/health`, `/actuator/circuitbreakers`, `/actuator/circuitbreakerevents`, `/actuator/prometheus` | Salud, estado de los circuitos y métricas |
+
+El titular se identifica con la cabecera `X-Titular-Id`, que en el despliegue completo pone el API Gateway después de validar el token. El servicio no se expone directamente a Internet.
+
+Limitación conocida: si RabbitMQ no está disponible justo al confirmar una sincronización, el evento se registra como error y se pierde. La mejora prevista es una tabla *outbox*.
+
+**Pruebas:** 61 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4 y RabbitMQ 4.1 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-cuentas
@@ -72,9 +88,11 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos y traduce sus respuestas a 
 Requisitos: Docker Desktop en ejecución.
 
 ```
-docker compose up -d
+docker compose up -d --build
 docker compose ps
 ```
+
+El servicio de cuentas queda en http://localhost:8081.
 
 Verificación de toda la infraestructura (PowerShell, desde la raíz del repositorio):
 
