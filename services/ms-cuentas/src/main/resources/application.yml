@@ -1,0 +1,38 @@
+spring:
+  application:
+    name: ms-cuentas
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/fm_cuentas
+    username: svc_cuentas
+    password: ${CUENTAS_DB_PASSWORD:cuentas_dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # el esquema lo crea Flyway (db/migration)
+  flyway:
+    enabled: true
+
+server:
+  port: 8081
+
+bancos:
+  tiempo-conexion: 2s
+  tiempo-lectura: 3s
+  a:
+    url: ${BANCO_A_URL:http://localhost:8091}
+    client-id: ${BANCO_A_CLIENT_ID:fintech-multicuenta}
+    client-secret: ${BANCO_A_CLIENT_SECRET:secreto-banco-a}
+  b:
+    url: ${BANCO_B_URL:http://localhost:8092}
+    api-key: ${BANCO_B_API_KEY:clave-banco-b}
+  c:
+    url: ${BANCO_C_URL:http://localhost:8093}
+    usuario: ${BANCO_C_USUARIO:fintech}
+    clave: ${BANCO_C_CLAVE:clave-banco-c}
+
+# Claves SOLO de desarrollo local. En el despliegue se entregan por variables de entorno desde el gestor
+# de secretos y estas no se usan.
+cuentas:
+  proteccion:
+    clave-cifrado: ${CUENTAS_CLAVE_CIFRADO:dv56VYAXpoQvESCsqSrUve6GrjFbgbDejAAQ43Rphvs=}
+    clave-huella: ${CUENTAS_CLAVE_HUELLA:S59ypEQXkc/OEZux2179kqmX4I6uaD2LO33hj+121GI=}
