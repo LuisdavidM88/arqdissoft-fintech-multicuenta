@@ -1,0 +1,13 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/--/api/v2/push/send",
+    "headers": { "Content-Type": { "contains": "application/json" } }
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": { "data": [ { "status": "ok", "id": "{{randomValue type='UUID'}}" } ] },
+    "transformers": ["response-template"]
+  }
+}
