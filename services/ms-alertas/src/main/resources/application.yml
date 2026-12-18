@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: ms-alertas
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/fm_alertas
+    username: svc_alertas
+    password: ${ALERTAS_DB_PASSWORD:alertas_dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # el esquema lo crea Flyway (db/migration)
+  flyway:
+    enabled: true
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fintech}
+    password: ${RABBITMQ_PASSWORD:fintech_dev}
+    # El relevo de la bandeja de salida espera la confirmación del broker antes de marcar un evento como publicado
+    publisher-confirm-type: simple
+    listener:
+      simple:
+        prefetch: 10
+        # Tres intentos locales con espera creciente; después el mensaje va a su cola .dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+
+server:
+  port: 8083
+
+alertas:
+  eventos:
+    relevo-ms: 1000
+    lote: 50
+    espera-confirmacion-ms: 5000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
