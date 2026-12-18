@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: fn-detector
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fintech}
+    password: ${RABBITMQ_PASSWORD:fintech_dev}
+  cloud:
+    function:
+      definition: detectarMovimientoInusual
+    stream:
+      bindings:
+        # Disparador: cada MovimientoNuevo que llega a la cola detector.movimiento-nuevo
+        detectarMovimientoInusual-in-0:
+          destination: fm.movimientos
+          group: detector.movimiento-nuevo
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 1000
+        # Salida: MovimientoInusual en fm.alertas
+        detectarMovimientoInusual-out-0:
+          destination: fm.alertas
+      rabbit:
+        bindings:
+          detectarMovimientoInusual-in-0:
+            consumer:
+              # La cola, sus enlaces y su .dlq ya existen (infra/rabbitmq/definitions.json); la función solo la usa
+              queue-name-group-only: true
+              bind-queue: false
+              declare-exchange: false
+              exchange-type: topic
+              # Tras 3 intentos se rechaza sin reencolar y RabbitMQ la lleva a detector.movimiento-nuevo.dlq
+              republish-to-dlq: false
+              requeue-rejected: false
+              prefetch: 10
+          detectarMovimientoInusual-out-0:
+            producer:
+              declare-exchange: false
+              exchange-type: topic
+              routing-key-expression: "'movimiento.inusual'"
+              delivery-mode: PERSISTENT
+
+server:
+  port: 8084
+
+# Umbrales de la detección (sin estado: todo sale del evento)
+detector:
+  factor-atipico: 3.0          # el débito supera 3 veces el promedio de 30 días
+  minimo-debitos: 3            # historial mínimo para comparar con el promedio
+  monto-elevado: 1000.00       # marca débitos grandes aunque no haya historial
+  hora-nocturna-desde: "00:00"
+  hora-nocturna-hasta: "05:00"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,bindings
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
