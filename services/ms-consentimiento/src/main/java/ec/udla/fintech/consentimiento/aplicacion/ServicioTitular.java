@@ -69,6 +69,19 @@ public class ServicioTitular {
                 null, "Campos: " + String.join(", ", campos));
     }
 
+    /**
+     * Correo de contacto para que la función notificadora envíe una alerta. Solo sale el correo y el nombre
+     * (minimización) y cada consulta queda en la auditoría del titular con el servicio que la hizo.
+     */
+    @Transactional
+    public Optional<ContactoTitular> contactoParaAlerta(java.util.UUID titularId, String servicio) {
+        Optional<PerfilTitular> perfil = perfiles.findById(titularId).filter(p -> p.getCorreo() != null);
+        perfil.ifPresent(p -> auditoria.registrar(titularId, servicio, AccionAuditoria.CONSULTA, "titular/contacto",
+                ec.udla.fintech.consentimiento.dominio.Finalidad.DETECTAR_MOVIMIENTOS_INUSUALES,
+                "Correo para enviar una alerta"));
+        return perfil.map(p -> new ContactoTitular(titularId, p.getNombre(), p.getCorreo()));
+    }
+
     /** Arma la respuesta sin auditarla. La llamada al servicio de cuentas queda fuera de toda transacción. */
     public DatosTitular armar(Usuario usuario) {
         Optional<PerfilTitular> perfil = perfiles.findById(usuario.id());

@@ -45,13 +45,18 @@ public class ServicioAuditoria {
         if (registros.existsById(evento.idEvento())) {
             return false;
         }
+        String movimientos = cantidad(evento.movimientosEliminados(), "movimiento", "movimientos");
         String detalle = evento.soloMovimientos()
-                ? evento.movimientosEliminados() + " movimientos eliminados; las cuentas se conservan con el alcance SALDOS"
-                : evento.cuentasEliminadas() + " cuentas y " + evento.movimientosEliminados() + " movimientos eliminados";
+                ? "Eliminados: " + movimientos + "; las cuentas se conservan con el alcance SALDOS"
+                : "Eliminados: " + cantidad(evento.cuentasEliminadas(), "cuenta", "cuentas") + " y " + movimientos;
         Instant fecha = evento.ocurridoEn() != null ? evento.ocurridoEn() : reloj.instant();
         registros.save(RegistroAuditoria.de(evento.idEvento(), evento.titularId(), ACTOR_SERVICIO_CUENTAS,
                 AccionAuditoria.ELIMINACION, "cuentas/" + evento.bancoId(), null, detalle, fecha));
         return true;
+    }
+
+    static String cantidad(int n, String singular, String plural) {
+        return n + " " + (n == 1 ? singular : plural);
     }
 
     /**
