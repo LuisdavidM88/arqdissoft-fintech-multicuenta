@@ -1,0 +1,64 @@
+spring:
+  application:
+    name: fn-notificador
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fintech}
+    password: ${RABBITMQ_PASSWORD:fintech_dev}
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      mail.smtp.connectiontimeout: 3000
+      mail.smtp.timeout: 5000
+  cloud:
+    function:
+      definition: notificarAlerta
+    stream:
+      bindings:
+        # Disparador: cada AlertaCreada que llega a la cola notificador.alerta-creada
+        notificarAlerta-in-0:
+          destination: fm.alertas
+          group: notificador.alerta-creada
+          consumer:
+            max-attempts: 3
+            back-off-initial-interval: 2000
+      rabbit:
+        bindings:
+          notificarAlerta-in-0:
+            consumer:
+              queue-name-group-only: true
+              bind-queue: false
+              declare-exchange: false
+              exchange-type: topic
+              republish-to-dlq: false
+              requeue-rejected: false
+              prefetch: 5
+
+server:
+  port: 8085
+
+notificador:
+  remitente: "Fintech Multicuenta <alertas@fintech-multicuenta.local>"
+  push:
+    # Servicio de notificaciones de Expo (entrega por FCM en Android y APNs en iOS)
+    url: ${PUSH_URL:https://exp.host/--/api/v2/push/send}
+  consentimiento:
+    url: ${CONSENTIMIENTO_URL:http://localhost:8082}
+  tiempo-conexion: 2s
+  tiempo-lectura: 3s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus,bindings
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+  health:
+    mail:
+      enabled: false   # el correo es un canal más: si falla, la función sigue con push
