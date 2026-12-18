@@ -157,7 +157,7 @@ class EventosConsentimientoIntegracionTest extends PruebaIntegracionBase {
         assertThat(registros.getFirst().getActor()).isEqualTo("servicio-cuentas");
         assertThat(registros.getFirst().getAccion()).isEqualTo(AccionAuditoria.ELIMINACION);
         assertThat(registros.getFirst().getRecurso()).isEqualTo("cuentas/BANCO_B");
-        assertThat(registros.getFirst().getDetalle()).isEqualTo("1 cuentas y 8 movimientos eliminados");
+        assertThat(registros.getFirst().getDetalle()).isEqualTo("Eliminados: 1 cuenta y 8 movimientos");
     }
 
     @Test
