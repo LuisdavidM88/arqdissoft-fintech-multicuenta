@@ -3,6 +3,7 @@
 #   consentimientos → vincular y sincronizar → MovimientoNuevo → función detectora → alerta → push y correo
 #                                            → servicio de recomendaciones → recomendaciones y gastos (caché Redis)
 #   revocación del banco B → borrado en cuentas → DatosEliminados → alertas, recomendaciones y auditoría
+# El banco B solo se autoriza para recomendar ahorro: su movimiento inusual no debe generar alerta (finalidad, LOPDP).
 # Uso: .\herramientas\probar-flujo-completo.ps1   (devuelve 0 si todas las verificaciones pasan)
 param(
     [string]$UsuarioRabbit = 'fintech',
@@ -102,8 +103,10 @@ $r = Llamar POST "$URL_ALERTAS/v1/alertas/dispositivos" @{ plataforma = 'android
 Verificar 'Registrar el dispositivo para push' ($r.Estado -eq 201) "HTTP $($r.Estado)"
 
 $consentimientos = @{}
+$finalidades = @{ 'BANCO_A' = @('RECOMENDAR_AHORRO', 'DETECTAR_MOVIMIENTOS_INUSUALES'); 'BANCO_B' = @('RECOMENDAR_AHORRO');
+    'BANCO_C' = @('RECOMENDAR_AHORRO', 'DETECTAR_MOVIMIENTOS_INUSUALES') }
 foreach ($banco in 'BANCO_A', 'BANCO_B', 'BANCO_C') {
-    foreach ($finalidad in 'RECOMENDAR_AHORRO', 'DETECTAR_MOVIMIENTOS_INUSUALES') {
+    foreach ($finalidad in $finalidades[$banco]) {
         # Sin $( ): una subexpresión convertiría el arreglo de un elemento en texto y el JSON no tendría la lista
         if ($finalidad -eq 'RECOMENDAR_AHORRO') { $alcance = @('SALDOS', 'MOVIMIENTOS') } else { $alcance = @('MOVIMIENTOS') }
         $cabeceras = $cliente.Clone(); $cabeceras['Idempotency-Key'] = [guid]::NewGuid().ToString()
@@ -112,7 +115,7 @@ foreach ($banco in 'BANCO_A', 'BANCO_B', 'BANCO_C') {
         $consentimientos["$banco/$finalidad"] = $r.Cuerpo.id
     }
 }
-Verificar 'Otorgar 6 consentimientos (3 bancos x 2 finalidades)' (@($consentimientos.Values | Where-Object { $_ }).Count -eq 6) 'servicio de consentimiento'
+Verificar 'Otorgar 5 consentimientos' (@($consentimientos.Values | Where-Object { $_ }).Count -eq 5) 'A y C para recomendar y detectar; B solo para recomendar'
 
 # 3. Vincular las tres cuentas (el servicio de cuentas conoce los consentimientos por eventos) y sincronizar
 $numeros = @{ 'BANCO_A' = '2200456789'; 'BANCO_B' = '0457812390'; 'BANCO_C' = '7788001122' }
@@ -131,8 +134,11 @@ Verificar 'Sincronizar movimientos' ($s.Estado -eq 202 -and $nuevos -eq 25) "$nu
 
 # 4. Rama de alertas: función detectora → servicio de alertas → función notificadora → push y correo
 $ok = EsperarHasta { @(Lista (Llamar GET "$URL_ALERTAS/v1/alertas" $null $cliente).Cuerpo | Where-Object { $_.importe.monto -eq 1850 }).Count -eq 1 }
+Start-Sleep -Seconds 3   # tiempo para que llegue también el movimiento inusual del banco B, si se colara
 $alertas = Lista (Llamar GET "$URL_ALERTAS/v1/alertas" $null $cliente).Cuerpo
 Verificar 'Alerta del débito de 1850 USD' $ok "$(@($alertas).Count) alertas del titular"
+$deB = @($alertas | Where-Object { $_.bancoId -eq 'BANCO_B' }).Count
+Verificar 'Sin alertas del banco B (no autorizó detectar)' ($deB -eq 0) 'el débito de 112,40 USD del banco B se descartó en el servicio de alertas'
 $ok = EsperarHasta { (Llamar GET "$URL_PUSH/__admin/requests?limit=200").Texto -like "*flujo-$corto*" }
 Verificar 'Push enviado al servicio de Expo simulado' $ok $token
 $ok = EsperarHasta { @(Lista (Llamar GET "$URL_CORREO/api/v1/messages?limit=200").Cuerpo.messages | Where-Object { $_.To[0].Address -eq $correoTitular }).Count -ge 1 }
@@ -150,12 +156,8 @@ Verificar 'Gastos de diciembre por categoría' ($g1.Cuerpo.total.monto -eq 2805.
 Verificar 'Caché de gastos en Redis' ("$($g1.Encabezados['X-Cache'])" -eq 'MISS' -and "$($g2.Encabezados['X-Cache'])" -eq 'HIT') "primera MISS, segunda $($g2.Encabezados['X-Cache'])"
 
 # 6. Revocación del banco B: cada servicio borra lo suyo por eventos
-$revocados = 0
-foreach ($finalidad in 'RECOMENDAR_AHORRO', 'DETECTAR_MOVIMIENTOS_INUSUALES') {
-    $r = Llamar DELETE "$URL_CONSENTIMIENTO/v1/consentimientos/$($consentimientos["BANCO_B/$finalidad"])" $null $cliente
-    if ($r.Estado -eq 202) { $revocados++ }
-}
-Verificar 'Revocar los consentimientos del banco B' ($revocados -eq 2) "$revocados de 2 revocados (HTTP 202)"
+$r = Llamar DELETE "$URL_CONSENTIMIENTO/v1/consentimientos/$($consentimientos['BANCO_B/RECOMENDAR_AHORRO'])" $null $cliente
+Verificar 'Revocar el consentimiento del banco B' ($r.Estado -eq 202) "HTTP $($r.Estado)"
 $ok = EsperarHasta { @(Lista (Llamar GET "$URL_CUENTAS/v1/cuentas" $null $cliente).Cuerpo.cuentas | Where-Object { $_.bancoId -eq 'BANCO_B' }).Count -eq 0 }
 Verificar 'Servicio de cuentas borró la cuenta del banco B' $ok 'consentimiento.revocado → cuentas.consentimiento-revocado'
 $ok = EsperarHasta { @(Lista (Llamar GET "$URL_RECOMENDACIONES/v1/tablero/recomendaciones" $null $cliente).Cuerpo).Count -eq 2 }
