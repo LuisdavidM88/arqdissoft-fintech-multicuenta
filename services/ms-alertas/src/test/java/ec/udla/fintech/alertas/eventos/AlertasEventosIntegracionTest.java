@@ -37,6 +37,7 @@ class AlertasEventosIntegracionTest extends PruebaIntegracionBase {
     @Test
     void unMovimientoInusualCreaLaAlertaYPublicaAlertaCreadaConLosDispositivos() throws Exception {
         UUID titular = UUID.randomUUID();
+        autorizar(titular, "BANCO_A");
         mvc.perform(post("/v1/alertas/dispositivos").header(T, titular.toString()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"plataforma\":\"ios\",\"tokenPush\":\"ExponentPushToken[abc]\"}")).andExpect(status().isCreated());
         UUID idEvento = UUID.randomUUID();
@@ -68,6 +69,7 @@ class AlertasEventosIntegracionTest extends PruebaIntegracionBase {
     @Test
     void lasReglasDelUsuarioDecidenSiSeAlertaYPorQueCanal() throws Exception {
         UUID titular = UUID.randomUUID();
+        autorizar(titular, "BANCO_B");
         mvc.perform(post("/v1/reglas").header(T, titular.toString()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"tipo\":\"MONTO_MAXIMO\",\"montoMaximo\":2000,\"canales\":[\"push\"]}")).andExpect(status().isCreated());
 
@@ -89,6 +91,7 @@ class AlertasEventosIntegracionTest extends PruebaIntegracionBase {
     @Test
     void reconocerUnaAlertaEnseñaElComercioALaReglaDeComercioNuevo() throws Exception {
         UUID titular = UUID.randomUUID();
+        autorizar(titular, "BANCO_C");
         mvc.perform(post("/v1/reglas").header(T, titular.toString()).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"tipo\":\"COMERCIO_NUEVO\",\"canales\":[\"push\",\"correo\"]}")).andExpect(status().isCreated());
         publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_C", TARDE, "1200.00", "Tecno Import",
@@ -119,6 +122,8 @@ class AlertasEventosIntegracionTest extends PruebaIntegracionBase {
     @Test
     void siSeBorranLosDatosDeUnBancoSeBorranSusAlertas() {
         UUID titular = UUID.randomUUID();
+        autorizar(titular, "BANCO_A");
+        autorizar(titular, "BANCO_B");
         publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_A", TARDE, "1850.00", "Tecno Import",
                 "[\"MONTO_ATIPICO\"]"));
         publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_B", TARDE, "900.00", "Hotel",
@@ -138,6 +143,49 @@ class AlertasEventosIntegracionTest extends PruebaIntegracionBase {
         Esperar.hasta(Duration.ofSeconds(10), () -> alertas.countByTitularId(titular) == 1);
         assertThat(alertas.findAll().stream().filter(a -> a.getTitularId().equals(titular)).findFirst().orElseThrow()
                 .getBancoId()).isEqualTo("BANCO_A");
+    }
+
+    @Test
+    void sinPermisoParaDetectarMovimientosInusualesNoHayAlerta() throws Exception {
+        UUID titular = UUID.randomUUID();
+        // Un consentimiento para otra finalidad no autoriza a este servicio
+        UUID otro = UUID.randomUUID();
+        consentimiento("ConsentimientoOtorgado", otro, titular, "BANCO_A", "RECOMENDAR_AHORRO");
+        autorizar(titular, "BANCO_C");
+
+        publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_A", MADRUGADA, "1850.00",
+                "Tecno Import", "[\"MONTO_ATIPICO\"]"));
+        publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_C", TARDE, "900.00", "Hotel",
+                "[\"MONTO_ATIPICO\"]"));
+
+        Esperar.hasta(Duration.ofSeconds(10), () -> alertas.countByTitularId(titular) == 1);
+        Thread.sleep(500);
+        assertThat(alertas.countByTitularId(titular)).isEqualTo(1);
+        assertThat(consentimientos.estado(otro)).isEmpty();   // ni siquiera se guarda
+        mvc.perform(get("/v1/alertas").header(T, titular.toString()))
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].bancoId").value("BANCO_C"));
+        assertThat(recibirAlertasCreadas(1000)).hasSize(1);
+    }
+
+    @Test
+    void revocarElPermisoDeDetectarBorraLasAlertasDelBancoYNoLlegaNingunaMas() throws Exception {
+        UUID titular = UUID.randomUUID();
+        UUID permiso = autorizar(titular, "BANCO_B");
+        publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_B", TARDE, "112.40", "Megamaxi",
+                "[\"MONTO_ATIPICO\"]"));
+        Esperar.hasta(Duration.ofSeconds(10), () -> alertas.countByTitularId(titular) == 1);
+
+        consentimiento("ConsentimientoRevocado", permiso, titular, "BANCO_B", "DETECTAR_MOVIMIENTOS_INUSUALES");
+        Esperar.hasta(Duration.ofSeconds(10), () -> alertas.countByTitularId(titular) == 0);
+        // Un "otorgado" repetido del mismo consentimiento no lo reabre, y un movimiento posterior no genera alerta
+        consentimiento("ConsentimientoOtorgado", permiso, titular, "BANCO_B", "DETECTAR_MOVIMIENTOS_INUSUALES");
+        publicarMovimientoInusual(movimientoInusual(UUID.randomUUID(), titular, "BANCO_B", MADRUGADA, "500.00",
+                "Gasolinera", "[\"MONTO_ATIPICO\"]"));
+        Thread.sleep(1500);
+
+        assertThat(alertas.countByTitularId(titular)).isZero();
+        assertThat(consentimientos.estado(permiso)).contains("REVOCADO");
     }
 
     @Test
