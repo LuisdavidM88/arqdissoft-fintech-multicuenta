@@ -41,8 +41,8 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | `fm.movimientos` | `movimiento.nuevo` | `recomendaciones.movimiento-nuevo`, `detector.movimiento-nuevo` |
 | `fm.alertas` | `movimiento.inusual` | `alertas.movimiento-inusual` |
 | `fm.alertas` | `alerta.creada` | `notificador.alerta-creada` |
-| `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado`, `recomendaciones.consentimiento-otorgado` |
-| `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado`, `recomendaciones.consentimiento-revocado` |
+| `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado`, `alertas.consentimiento-otorgado`, `recomendaciones.consentimiento-otorgado` |
+| `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado`, `alertas.consentimiento-revocado`, `recomendaciones.consentimiento-revocado` |
 | `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados`, `alertas.datos-eliminados`, `recomendaciones.datos-eliminados` |
 
 Cada cola es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
@@ -156,7 +156,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 - **Aprendizaje.** Al marcar una alerta como `reconocida`, su comercio queda como conocido y la regla `COMERCIO_NUEVO` ya no lo marca.
 - **Idempotent Consumer.** El `idEvento` es único en la tabla de alertas: un evento repetido no crea otra alerta.
 - **Bandeja de salida.** La alerta y su `AlertaCreada` se guardan en la misma transacción y un relevo los publica con confirmación del broker, como en el servicio de consentimiento.
-- **LOPDP.** Al recibir `DatosEliminados` (consentimiento revocado o vencido) borra las alertas de ese banco. `AlertaCreada` no lleva el correo ni números de cuenta.
+- **LOPDP.** Limitación de finalidad: guarda una copia local de los consentimientos con finalidad `DETECTAR_MOVIMIENTOS_INUSUALES` (estado transportado por eventos) y solo crea alertas de los bancos que la tienen vigente con alcance `MOVIMIENTOS`; los demás movimientos inusuales se descartan sin guardar nada. Si el titular retira ese permiso, o llega `DatosEliminados`, borra las alertas de ese banco. `AlertaCreada` no lleva el correo ni números de cuenta.
 
 | Endpoint | Uso |
 |---|---|
@@ -164,7 +164,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 | `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe) |
 | `GET /v1/reglas`, `POST /v1/reglas`, `PUT /v1/reglas/{id}`, `DELETE /v1/reglas/{id}` | Reglas de alerta del usuario |
 
-**Pruebas:** 14 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
+**Pruebas:** 16 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-alertas
@@ -211,7 +211,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8086. Alimenta el tablero con los gast
 
 ## Prueba del flujo completo
 
-Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga seis consentimientos, vincula y sincroniza las cuentas de los tres bancos, espera la alerta del débito de 1.850,00 USD con su push y su correo, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
+Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga cinco consentimientos (el banco B solo para recomendar ahorro), vincula y sincroniza las cuentas de los tres bancos, espera la alerta del débito de 1.850,00 USD con su push y su correo y comprueba que el banco B, sin permiso para detectar, no genera alertas, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
 
 ```
 .\herramientas\probar-flujo-completo.ps1
