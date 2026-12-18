@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: ms-recomendaciones
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/fm_recomendaciones
+    username: svc_recomendaciones
+    password: ${RECOMENDACIONES_DB_PASSWORD:recomendaciones_dev}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none   # el esquema lo crea Flyway (db/migration)
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:redis_dev}
+      timeout: 500ms   # si Redis no responde, se calcula desde PostgreSQL
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:fintech}
+    password: ${RABBITMQ_PASSWORD:fintech_dev}
+    listener:
+      simple:
+        prefetch: 20
+        # Tres intentos locales con espera creciente; después el mensaje va a su cola .dlq
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 1s
+          multiplier: 2
+
+server:
+  port: 8086
+
+recomendaciones:
+  ventana-dias: 30
+  meta-ahorro: 0.20
+  # Un débito mayor que esta fracción de los ingresos se trata como gasto extraordinario
+  fraccion-gasto-extraordinario: 0.50
+  ingresos-minimos: 100.00
+  minimo-suscripciones: 3
+  compra-pequena-maxima: 15.00
+  minimo-compras-pequenas: 5
+  recalculo:
+    intervalo-ms: 2000
+    lote: 20
+  cache:
+    ttl-gastos: 10m
+  retencion:
+    dias: 90
+    # Movimientos que llegaron sin consentimiento conocido para esta finalidad
+    horas-sin-consentimiento: 24
+    cron: "0 30 3 * * *"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
