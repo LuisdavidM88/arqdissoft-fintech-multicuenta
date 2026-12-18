@@ -210,6 +210,27 @@
       "arguments": {
         "x-queue-type": "classic"
       }
+    },
+    {
+      "name": "alertas.datos-eliminados",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "alertas.datos-eliminados"
+      }
+    },
+    {
+      "name": "alertas.datos-eliminados.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     }
   ],
   "bindings": [
@@ -331,6 +352,22 @@
       "destination": "consentimiento.datos-eliminados.dlq",
       "destination_type": "queue",
       "routing_key": "consentimiento.datos-eliminados",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "alertas.datos-eliminados",
+      "destination_type": "queue",
+      "routing_key": "datos.eliminados",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "alertas.datos-eliminados.dlq",
+      "destination_type": "queue",
+      "routing_key": "alertas.datos-eliminados",
       "arguments": {}
     }
   ]
