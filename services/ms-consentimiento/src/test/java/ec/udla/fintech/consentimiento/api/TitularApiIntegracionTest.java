@@ -130,6 +130,29 @@ class TitularApiIntegracionTest extends PruebaIntegracionBase {
     }
 
     @Test
+    void laFuncionNotificadoraObtieneSoloElCorreoYLaConsultaQuedaAuditada() throws Exception {
+        UUID titular = UUID.randomUUID();
+        mvc.perform(get("/internal/v1/titulares/" + titular + "/contacto").header("X-Servicio", "fn-notificador"))
+                .andExpect(status().isNotFound());
+        mvc.perform(patch("/v1/titular/datos").header(TITULAR, titular.toString())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nombre\":\"Ana\",\"correo\":\"ana@ejemplo.ec\",\"telefono\":\"+593991112233\"}"))
+                .andExpect(status().isOk());
+
+        mvc.perform(get("/internal/v1/titulares/" + titular + "/contacto").header("X-Servicio", "fn-notificador"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.correo").value("ana@ejemplo.ec"))
+                .andExpect(jsonPath("$.nombre").value("Ana"))
+                .andExpect(jsonPath("$.telefono").doesNotExist());
+        mvc.perform(get("/internal/v1/titulares/" + titular + "/contacto"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get("/v1/titular/auditoria").header(TITULAR, titular.toString()))
+                .andExpect(jsonPath("$[0].accion").value("CONSULTA"))
+                .andExpect(jsonPath("$[0].actor").value("fn-notificador"))
+                .andExpect(jsonPath("$[0].recurso").value("titular/contacto"));
+    }
+
+    @Test
     void rectificacionValidaLosCampos() throws Exception {
         String titular = UUID.randomUUID().toString();
         for (String invalido : new String[]{"{}", "{\"telefono\":\"abc\"}", "{\"correo\":\"no-es-correo\"}",
