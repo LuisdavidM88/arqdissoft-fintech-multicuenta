@@ -157,7 +157,7 @@ services:
 
   ms-consentimiento:
     build: ./services/ms-consentimiento
-    image: fintech-multicuenta/ms-consentimiento:0.1.0
+    image: fintech-multicuenta/ms-consentimiento:0.2.0
     container_name: fm-ms-consentimiento
     restart: unless-stopped
     environment:
@@ -177,6 +177,92 @@ services:
     # No depende de ms-cuentas para arrancar: si ese servicio no responde, el derecho de acceso se entrega parcial
     networks: [datos]
 
+  ms-alertas:
+    build: ./services/ms-alertas
+    image: fintech-multicuenta/ms-alertas:0.1.0
+    container_name: fm-ms-alertas
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      ALERTAS_DB_PASSWORD: ${ALERTAS_DB_PASSWORD:-alertas_dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [datos]
+
+  # Funciones tipo Lambda (Spring Cloud Function): sin estado, disparadas por RabbitMQ o por HTTP
+  fn-detector:
+    build: ./funciones/fn-detector
+    image: fintech-multicuenta/fn-detector:0.1.0
+    container_name: fm-fn-detector
+    restart: unless-stopped
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+    ports:
+      - "8084:8084"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks: [datos]
+
+  fn-notificador:
+    build: ./funciones/fn-notificador
+    image: fintech-multicuenta/fn-notificador:0.1.0
+    container_name: fm-fn-notificador
+    restart: unless-stopped
+    environment:
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+      CONSENTIMIENTO_URL: http://ms-consentimiento:8082
+      PUSH_URL: http://mensajeria-push:8080/--/api/v2/push/send
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+    ports:
+      - "8085:8085"
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+      mensajeria-push:
+        condition: service_healthy
+    networks: [datos, externos]
+
+  # Proveedores de mensajería simulados: push con la API de Expo (WireMock) y correo SMTP (Mailpit, bandeja en :8025)
+  mensajeria-push:
+    image: wiremock/wiremock:3.13.1
+    container_name: fm-mensajeria-push
+    restart: unless-stopped
+    command: ["--port", "8080", "--global-response-templating", "--disable-banner"]
+    ports:
+      - "8095:8080"
+    volumes:
+      - ./mensajeria-simulada/push:/home/wiremock:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /__admin/health HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200' <&3"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [externos]
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: fm-mailpit
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+    networks: [externos]
+
 volumes:
   postgres-datos:
   rabbitmq-datos:
@@ -186,3 +272,5 @@ networks:
   datos:
   # Red que simula Internet hacia los bancos externos
   bancos:
+  # Red que simula los proveedores externos de mensajería
+  externos:

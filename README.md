@@ -17,6 +17,10 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
+| [`services/ms-alertas`](services/ms-alertas) | Servicio de alertas: reglas del usuario, bandeja de alertas y dispositivos |
+| [`funciones/fn-detector`](funciones/fn-detector) | Función tipo Lambda que detecta movimientos inusuales |
+| [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
+| [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
 | [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco y ejecutar las pruebas de un servicio |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
@@ -38,7 +42,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | `fm.alertas` | `alerta.creada` | `notificador.alerta-creada` |
 | `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado` |
 | `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado` |
-| `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados` |
+| `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados`, `alertas.datos-eliminados` |
 
 Cada cola es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
 
@@ -112,7 +116,7 @@ El rol llega en la cabecera `X-Rol` (`cliente` o `soporte`) junto a `X-Titular-I
 
 Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `solicitud`, `registro_auditoria`, `evento_saliente` y `llave_idempotencia`.
 
-**Pruebas:** 18 pruebas automáticas con PostgreSQL 17 y RabbitMQ 4.1 reales (Testcontainers) y el servicio de cuentas simulado con WireMock:
+**Pruebas:** 19 pruebas automáticas con PostgreSQL 17 y RabbitMQ 4.1 reales (Testcontainers) y el servicio de cuentas simulado con WireMock:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-consentimiento
@@ -125,7 +129,54 @@ Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `so
 3. El relevo publica `ConsentimientoRevocado` en `fm.consentimientos` y espera la confirmación de RabbitMQ.
 4. El servicio de cuentas lo recibe en `cuentas.consentimiento-revocado`, desvincula las cuentas del banco B y borra sus movimientos y su saldo en Redis.
 5. Publica `DatosEliminados` con cuántas cuentas y movimientos borró.
-6. El servicio de consentimiento lo registra en la auditoría del titular como `ELIMINACION` del actor `servicio-cuentas`.
+6. El servicio de consentimiento lo registra en la auditoría del titular como `ELIMINACION` del actor `servicio-cuentas`, y el servicio de alertas borra las alertas que salieron de esos movimientos.
+
+## Funciones tipo Lambda (`funciones/`)
+
+Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógica es un solo `Function` o `Consumer` sin estado. Spring Cloud Stream lo conecta a RabbitMQ como disparador y `spring-cloud-function-web` lo expone también por HTTP, igual que un disparador HTTP de AWS Lambda; con el adaptador de AWS el mismo código se despliega en Lambda sin cambios. Usan las colas que ya existen en `definitions.json` y, tras tres intentos fallidos, RabbitMQ deja el mensaje en su cola `.dlq`.
+
+**Función detectora (`fn-detector`, puerto 8084).** Recibe cada `MovimientoNuevo` de `detector.movimiento-nuevo` y, si es inusual, publica `MovimientoInusual` en `fm.alertas`. Solo analiza débitos y compara con el contexto de gasto que trae el evento, sin consultar bases de datos:
+
+| Señal | Regla (configurable en `application.yml`) |
+|---|---|
+| `MONTO_ATIPICO` | El débito supera 3 veces el promedio de los 30 días anteriores (con al menos 3 débitos de historial) |
+| `HORARIO_NOCTURNO` | El débito ocurrió entre las 00:00 y las 05:00, hora de Ecuador (no aplica si el banco informa solo la fecha, como el extracto CSV del banco C) |
+| `MONTO_ELEVADO` | El débito es de 1.000 USD o más, aunque no haya historial |
+
+El `idEvento` de salida se deriva del de entrada, así un reintento produce el mismo evento y el servicio de alertas lo descarta. También se invoca por HTTP: `POST http://localhost:8084/evaluarMovimiento` con un `MovimientoNuevo` responde `{"inusual": true|false, "evento": ...}` sin publicar nada.
+
+**Función notificadora (`fn-notificador`, puerto 8085).** Recibe `AlertaCreada` de `notificador.alerta-creada` y la entrega por los canales que eligió el usuario: push con la API de Expo (que entrega por FCM y APNs) y correo por SMTP. El evento trae los tokens push pero no el correo: la función lo pide al servicio de consentimiento (`GET /internal/v1/titulares/{id}/contacto`), que solo devuelve nombre y correo y registra la consulta en la auditoría del titular. Los canales son independientes: si falla el push igual sale el correo; solo si fallan todos se reintenta. En el entorno local el push va a `mensajeria-push` (WireMock, :8095) y el correo a Mailpit (bandeja en http://localhost:8025).
+
+## Servicio de alertas (`ms-alertas`)
+
+Spring Boot 3.5 con Java 21, en el puerto 8083.
+
+- **Decisión.** Un `MovimientoInusual` con la señal `MONTO_ATIPICO` siempre genera alerta. Las reglas activas del usuario agregan motivos y eligen los canales: `MONTO_MAXIMO` (supera un límite), `HORARIO` (franja horaria, puede cruzar la medianoche) y `COMERCIO_NUEVO` (comercio que el usuario no ha reconocido). Si el usuario no tiene reglas, las señales de horario nocturno y monto elevado también generan alerta; si nada se cumple, el movimiento se descarta.
+- **Aprendizaje.** Al marcar una alerta como `reconocida`, su comercio queda como conocido y la regla `COMERCIO_NUEVO` ya no lo marca.
+- **Idempotent Consumer.** El `idEvento` es único en la tabla de alertas: un evento repetido no crea otra alerta.
+- **Bandeja de salida.** La alerta y su `AlertaCreada` se guardan en la misma transacción y un relevo los publica con confirmación del broker, como en el servicio de consentimiento.
+- **LOPDP.** Al recibir `DatosEliminados` (consentimiento revocado o vencido) borra las alertas de ese banco. `AlertaCreada` no lleva el correo ni números de cuenta.
+
+| Endpoint | Uso |
+|---|---|
+| `GET /v1/alertas?leida=`, `PATCH /v1/alertas/{id}` | Bandeja de alertas; marcar como leída o reconocida |
+| `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe) |
+| `GET /v1/reglas`, `POST /v1/reglas`, `PUT /v1/reglas/{id}`, `DELETE /v1/reglas/{id}` | Reglas de alerta del usuario |
+
+**Pruebas:** 14 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
+
+```
+.\herramientas\probar-servicio.ps1 -Servicio ms-alertas
+.\herramientas\probar-servicio.ps1 -Servicio fn-detector
+.\herramientas\probar-servicio.ps1 -Servicio fn-notificador
+```
+
+### Flujo de una alerta
+
+1. El servicio de cuentas sincroniza y publica `MovimientoNuevo` por cada movimiento nuevo.
+2. La función detectora lo evalúa y, si es inusual, publica `MovimientoInusual` con sus señales.
+3. El servicio de alertas aplica las reglas del usuario, guarda la alerta y publica `AlertaCreada`.
+4. La función notificadora envía el push a los dispositivos del usuario y el correo a la dirección que le da el servicio de consentimiento.
 
 ## Ejecución
 
@@ -136,7 +187,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-El servicio de cuentas queda en http://localhost:8081 y el de consentimiento en http://localhost:8082.
+Servicios: cuentas en http://localhost:8081, consentimiento en http://localhost:8082 y alertas en http://localhost:8083. Funciones: detectora en http://localhost:8084 y notificadora en http://localhost:8085. Correos enviados: http://localhost:8025 (Mailpit).
 
 Verificación de toda la infraestructura (PowerShell, desde la raíz del repositorio):
 
