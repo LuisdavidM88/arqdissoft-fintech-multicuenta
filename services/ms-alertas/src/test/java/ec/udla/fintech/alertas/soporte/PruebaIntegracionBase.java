@@ -3,6 +3,7 @@ package ec.udla.fintech.alertas.soporte;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ec.udla.fintech.alertas.eventos.ConfiguracionMensajeria;
+import ec.udla.fintech.alertas.persistencia.ConsentimientoLocalRepositorio;
 import ec.udla.fintech.alertas.persistencia.EventoSalienteRepositorio;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.amqp.core.AmqpAdmin;
@@ -76,6 +77,9 @@ public abstract class PruebaIntegracionBase {
     @Autowired
     private EventoSalienteRepositorio eventosSalientes;
 
+    @Autowired
+    protected ConsentimientoLocalRepositorio consentimientos;
+
     @BeforeEach
     void prepararCola() {
         TopicExchange exchange = new TopicExchange(ConfiguracionMensajeria.EXCHANGE_ALERTAS, true, false);
@@ -96,6 +100,28 @@ public abstract class PruebaIntegracionBase {
                  "senales":%s,"cantidadDebitos30Dias":7,"promedioDebito30Dias":28.16,"vecesPromedio":65.69}
                 """.formatted(idEvento, Instant.now(), UUID.randomUUID(), titular, UUID.randomUUID(), banco,
                 UUID.randomUUID(), fecha, monto, comercio == null ? "null" : "\"" + comercio + "\"", senales);
+    }
+
+    /** Consentimiento DETECTAR_MOVIMIENTOS_INUSUALES como lo publica el servicio de consentimiento; espera a aplicarlo. */
+    protected UUID autorizar(UUID titular, String banco) {
+        UUID consentimiento = UUID.randomUUID();
+        consentimiento("ConsentimientoOtorgado", consentimiento, titular, banco, "DETECTAR_MOVIMIENTOS_INUSUALES");
+        Esperar.hasta(Duration.ofSeconds(10), () -> consentimientos.estado(consentimiento).isPresent());
+        return consentimiento;
+    }
+
+    protected void consentimiento(String tipoEvento, UUID consentimientoId, UUID titular, String banco,
+                                  String finalidad) {
+        String clave = "ConsentimientoOtorgado".equals(tipoEvento) ? "consentimiento.otorgado" : "consentimiento.revocado";
+        String cuerpo = """
+                {"idEvento":"%s","tipoEvento":"%s","version":1,"ocurridoEn":"%s","consentimientoId":"%s",
+                 "titularId":"%s","bancoId":"%s","finalidad":"%s","alcance":["MOVIMIENTOS"],
+                 "estado":"VIGENTE","vigenteHasta":"2099-12-31","motivo":null}
+                """.formatted(UUID.randomUUID(), tipoEvento, Instant.now(), consentimientoId, titular, banco, finalidad);
+        MessageProperties propiedades = new MessageProperties();
+        propiedades.setContentType(MessageProperties.CONTENT_TYPE_JSON);
+        rabbit.send(ConfiguracionMensajeria.EXCHANGE_CONSENTIMIENTOS, clave,
+                new Message(cuerpo.getBytes(StandardCharsets.UTF_8), propiedades));
     }
 
     protected void publicarMovimientoInusual(String cuerpo) {
