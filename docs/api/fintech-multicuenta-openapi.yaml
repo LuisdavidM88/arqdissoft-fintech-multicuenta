@@ -418,6 +418,9 @@ paths:
     get:
       tags: [Alertas]
       summary: Bandeja de alertas del usuario
+      description: |
+        Solo hay alertas de los bancos para los que el titular otorgó un consentimiento vigente con la finalidad
+        `DETECTAR_MOVIMIENTOS_INUSUALES` y el alcance `MOVIMIENTOS`. Si lo revoca, las alertas de ese banco se eliminan.
       operationId: listarAlertas
       parameters:
         - name: leida
@@ -546,6 +549,9 @@ paths:
     get:
       tags: [Tablero]
       summary: Recomendaciones de ahorro vigentes
+      description: |
+        Se calculan con los movimientos de los bancos para los que el titular otorgó un consentimiento vigente con la
+        finalidad `RECOMENDAR_AHORRO` y el alcance `MOVIMIENTOS`. Incluye las nuevas y las aceptadas, no las descartadas.
       operationId: listarRecomendaciones
       responses:
         '200':
@@ -577,6 +583,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Recomendacion' }
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '404': { $ref: '#/components/responses/NoExiste' }
   /v1/tablero/gastos:
@@ -592,7 +599,11 @@ paths:
           schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', example: '2026-12' }
       responses:
         '200':
-          description: Gastos por categoría
+          description: Gastos por categoría, solo de los bancos autorizados para recomendar ahorro
+          headers:
+            X-Cache:
+              description: HIT si la respuesta salió de la caché (Redis, 10 minutos); MISS si se calculó en ese momento
+              schema: { type: string, enum: [HIT, MISS] }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/GastosMes' }
@@ -898,9 +909,11 @@ components:
         id: { type: string, format: uuid }
         movimientoId: { type: string, format: uuid }
         reglaId: { type: string, format: uuid, nullable: true }
+        bancoId: { $ref: '#/components/schemas/BancoId' }
         motivo: { type: string, example: El monto supera 3 veces tu promedio de 30 días }
         importe: { $ref: '#/components/schemas/Dinero' }
-        comercio: { type: string }
+        comercio: { type: string, nullable: true }
+        fechaMovimiento: { type: string, format: date-time }
         creadaEn: { type: string, format: date-time }
         leida: { type: boolean }
         reconocida: { type: boolean, description: El usuario confirmó que el movimiento es suyo }
