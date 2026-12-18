@@ -6,6 +6,7 @@ import ec.udla.fintech.alertas.eventos.MovimientoInusual;
 import ec.udla.fintech.alertas.persistencia.Alerta;
 import ec.udla.fintech.alertas.persistencia.AlertaRepositorio;
 import ec.udla.fintech.alertas.persistencia.ComerciosReconocidos;
+import ec.udla.fintech.alertas.persistencia.ConsentimientoLocalRepositorio;
 import ec.udla.fintech.alertas.persistencia.DispositivoRepositorio;
 import ec.udla.fintech.alertas.persistencia.ReglaRepositorio;
 import org.slf4j.Logger;
@@ -16,6 +17,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +26,8 @@ import java.util.UUID;
 /** Bandeja de alertas: crea alertas desde los movimientos inusuales y atiende la API del usuario. */
 @Service
 public class ServicioAlertas {
+
+    private static final ZoneId ZONA = ZoneId.of("America/Guayaquil");
 
     private static final Logger LOG = LoggerFactory.getLogger(ServicioAlertas.class);
 
@@ -32,27 +37,37 @@ public class ServicioAlertas {
     private final ComerciosReconocidos comercios;
     private final EvaluadorReglas evaluador;
     private final BandejaSalida bandeja;
+    private final ConsentimientoLocalRepositorio consentimientos;
     private final Clock reloj;
 
     public ServicioAlertas(AlertaRepositorio alertas, ReglaRepositorio reglas, DispositivoRepositorio dispositivos,
-                           ComerciosReconocidos comercios, EvaluadorReglas evaluador, BandejaSalida bandeja, Clock reloj) {
+                           ComerciosReconocidos comercios, EvaluadorReglas evaluador, BandejaSalida bandeja,
+                           ConsentimientoLocalRepositorio consentimientos, Clock reloj) {
         this.alertas = alertas;
         this.reglas = reglas;
         this.dispositivos = dispositivos;
         this.comercios = comercios;
         this.evaluador = evaluador;
         this.bandeja = bandeja;
+        this.consentimientos = consentimientos;
         this.reloj = reloj;
     }
 
     /**
      * Idempotent Consumer: el idEvento es único en la tabla de alertas, así un evento repetido no crea otra alerta.
      * La alerta y su AlertaCreada se guardan en la misma transacción.
+     * Limitación de finalidad (LOPDP): solo hay alerta si el titular autorizó DETECTAR_MOVIMIENTOS_INUSUALES con
+     * alcance MOVIMIENTOS para ese banco; si no, el movimiento se descarta sin guardar nada.
      */
     @Transactional
     public Optional<Alerta> procesar(MovimientoInusual movimiento) {
         if (alertas.existsByIdEvento(movimiento.idEvento())) {
             LOG.info("MovimientoInusual {} duplicado: ya tiene alerta", movimiento.idEvento());
+            return Optional.empty();
+        }
+        if (!consentimientos.autorizaMovimientos(movimiento.titularId(), movimiento.bancoId(), hoy())) {
+            LOG.info("MovimientoInusual {} descartado: el titular no autorizó detectar movimientos inusuales en el {}",
+                    movimiento.idEvento(), movimiento.bancoId());
             return Optional.empty();
         }
         Optional<Decision> decision = evaluador.evaluar(movimiento,
@@ -99,6 +114,10 @@ public class ServicioAlertas {
             }
         }
         return alerta;
+    }
+
+    private LocalDate hoy() {
+        return LocalDate.now(reloj.withZone(ZONA));
     }
 
     /** El consentimiento del banco terminó y sus movimientos se borraron: las alertas derivadas también. */
