@@ -13,7 +13,7 @@
 
     <groupId>ec.udla.fintech</groupId>
     <artifactId>ms-alertas</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>ms-alertas</name>
     <description>Servicio de alertas: reglas del usuario, bandeja de alertas y publicación de AlertaCreada</description>
 
