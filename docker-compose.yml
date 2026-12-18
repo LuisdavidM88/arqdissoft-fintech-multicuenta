@@ -197,6 +197,30 @@ services:
         condition: service_healthy
     networks: [datos]
 
+  ms-recomendaciones:
+    build: ./services/ms-recomendaciones
+    image: fintech-multicuenta/ms-recomendaciones:0.1.0
+    container_name: fm-ms-recomendaciones
+    restart: unless-stopped
+    environment:
+      DB_HOST: postgres
+      RECOMENDACIONES_DB_PASSWORD: ${RECOMENDACIONES_DB_PASSWORD:-recomendaciones_dev}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+    ports:
+      - "8086:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks: [datos]
+
   # Funciones tipo Lambda (Spring Cloud Function): sin estado, disparadas por RabbitMQ o por HTTP
   fn-detector:
     build: ./funciones/fn-detector

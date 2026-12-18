@@ -18,11 +18,12 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
 | [`services/ms-alertas`](services/ms-alertas) | Servicio de alertas: reglas del usuario, bandeja de alertas y dispositivos |
+| [`services/ms-recomendaciones`](services/ms-recomendaciones) | Servicio de recomendaciones: gastos por categoría y recomendaciones de ahorro |
 | [`funciones/fn-detector`](funciones/fn-detector) | Función tipo Lambda que detecta movimientos inusuales |
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco y ejecutar las pruebas de un servicio |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio y probar el flujo completo |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos y mensajería
@@ -30,7 +31,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | Servicio | Imagen | Puerto | Uso |
 |---|---|---|---|
 | PostgreSQL | `postgres:17-alpine` | 5432 | Bases `fm_cuentas`, `fm_consentimiento`, `fm_alertas` y `fm_recomendaciones`, cada una con su propio usuario |
-| Redis | `redis:7.4-alpine` | 6379 | Caché del último saldo de cada cuenta (política `volatile-lru`) |
+| Redis | `redis:7.4-alpine` | 6379 | Caché del último saldo de cada cuenta y de los gastos por categoría (política `volatile-lru`) |
 | RabbitMQ | `rabbitmq:4.1-management-alpine` | 5672 y 15672 | Eventos entre servicios con publicación y suscripción |
 
 **Eventos en RabbitMQ**
@@ -40,9 +41,9 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | `fm.movimientos` | `movimiento.nuevo` | `recomendaciones.movimiento-nuevo`, `detector.movimiento-nuevo` |
 | `fm.alertas` | `movimiento.inusual` | `alertas.movimiento-inusual` |
 | `fm.alertas` | `alerta.creada` | `notificador.alerta-creada` |
-| `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado` |
-| `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado` |
-| `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados`, `alertas.datos-eliminados` |
+| `fm.consentimientos` | `consentimiento.otorgado` | `cuentas.consentimiento-otorgado`, `recomendaciones.consentimiento-otorgado` |
+| `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado`, `recomendaciones.consentimiento-revocado` |
+| `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados`, `alertas.datos-eliminados`, `recomendaciones.datos-eliminados` |
 
 Cada cola es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
 
@@ -129,7 +130,7 @@ Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `so
 3. El relevo publica `ConsentimientoRevocado` en `fm.consentimientos` y espera la confirmación de RabbitMQ.
 4. El servicio de cuentas lo recibe en `cuentas.consentimiento-revocado`, desvincula las cuentas del banco B y borra sus movimientos y su saldo en Redis.
 5. Publica `DatosEliminados` con cuántas cuentas y movimientos borró.
-6. El servicio de consentimiento lo registra en la auditoría del titular como `ELIMINACION` del actor `servicio-cuentas`, y el servicio de alertas borra las alertas que salieron de esos movimientos.
+6. El servicio de consentimiento lo registra en la auditoría del titular como `ELIMINACION` del actor `servicio-cuentas`, el servicio de alertas borra las alertas que salieron de esos movimientos y el servicio de recomendaciones borra su copia y vuelve a calcular.
 
 ## Funciones tipo Lambda (`funciones/`)
 
@@ -178,6 +179,44 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 3. El servicio de alertas aplica las reglas del usuario, guarda la alerta y publica `AlertaCreada`.
 4. La función notificadora envía el push a los dispositivos del usuario y el correo a la dirección que le da el servicio de consentimiento.
 
+## Servicio de recomendaciones (`ms-recomendaciones`)
+
+Spring Boot 3.5 con Java 21, en el puerto 8086. Alimenta el tablero con los gastos del mes por categoría y con recomendaciones de ahorro calculadas a partir de los movimientos de todos los bancos del titular.
+
+- **Limitación de finalidad (LOPDP).** Guarda una copia local de los consentimientos con finalidad `RECOMENDAR_AHORRO` (estado transportado por eventos) y solo usa los movimientos de los bancos que la tienen vigente con alcance `MOVIMIENTOS`. Si el titular la revoca, o si el servicio de cuentas publica `DatosEliminados`, borra los movimientos de ese banco y las recomendaciones que dependían de ellos. Un movimiento que llega después de la revocación se descarta.
+- **Minimización y retención.** No guarda número de cuenta ni descripción del banco, solo fecha, monto, comercio y categoría. Los movimientos se borran a los 90 días, y los que nunca recibieron un consentimiento para esta finalidad, a las 24 horas.
+- **Motor con Strategy.** Cada estrategia (`EstrategiaRecomendacion`) analiza los últimos 30 días hasta el movimiento más reciente:
+
+| Estrategia | Cuándo recomienda | Ahorro estimado |
+|---|---|---|
+| `SUSCRIPCION_DUPLICADA` | La misma suscripción se cobra en dos o más bancos (algo que solo una plataforma multicuenta puede ver) | Todos los cobros menos el más caro |
+| `GASTO_RECURRENTE` | Tres o más suscripciones, o cinco o más compras pequeñas (menos de 15 USD) en categorías discrecionales | La suscripción más barata, o la mitad de las compras pequeñas |
+| `META_AHORRO` | Ingresos de al menos 100 USD: si ahorra menos del 20 %, cuánto recortar; si ya lo alcanza, separar el 20 % apenas cobra. Los débitos mayores que la mitad de los ingresos se tratan como extraordinarios y no cuentan | Lo que falta para la meta, o el 20 % de los ingresos |
+
+- **Recálculo por lotes.** Los consumidores no calculan: marcan al titular en `recalculo_pendiente` y una tarea cada 2 s lo procesa con `FOR UPDATE SKIP LOCKED`. Una sincronización con 25 movimientos produce un solo recálculo, y varias réplicas no recalculan al mismo titular. Las recomendaciones que el titular aceptó o descartó conservan su estado.
+- **Caché de gastos (Cache-Aside).** Los gastos del mes se guardan en Redis 10 minutos (un hash por titular y un campo por mes) y se invalidan después del commit de cada recálculo. La cabecera `X-Cache` indica `HIT` o `MISS`. Si Redis falla, se calcula desde PostgreSQL.
+- **Idempotent Consumer.** `idEvento` y `movimientoId` son únicos; un evento repetido no cambia nada.
+
+| Endpoint | Uso |
+|---|---|
+| `GET /v1/tablero/recomendaciones` | Recomendaciones vigentes (nuevas y aceptadas), de mayor a menor ahorro |
+| `PATCH /v1/tablero/recomendaciones/{id}` | Aceptar o descartar una recomendación |
+| `GET /v1/tablero/gastos?mes=AAAA-MM` | Gastos del mes por categoría con su porcentaje |
+
+**Pruebas:** 28 pruebas (clasificador, motor con los datos de los tres bancos simulados y flujo por RabbitMQ con PostgreSQL, Redis y RabbitMQ reales):
+
+```
+.\herramientas\probar-servicio.ps1 -Servicio ms-recomendaciones
+```
+
+## Prueba del flujo completo
+
+Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga seis consentimientos, vincula y sincroniza las cuentas de los tres bancos, espera la alerta del débito de 1.850,00 USD con su push y su correo, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
+
+```
+.\herramientas\probar-flujo-completo.ps1
+```
+
 ## Ejecución
 
 Requisitos: Docker Desktop en ejecución.
@@ -187,7 +226,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Servicios: cuentas en http://localhost:8081, consentimiento en http://localhost:8082 y alertas en http://localhost:8083. Funciones: detectora en http://localhost:8084 y notificadora en http://localhost:8085. Correos enviados: http://localhost:8025 (Mailpit).
+Servicios: cuentas en http://localhost:8081, consentimiento en http://localhost:8082, alertas en http://localhost:8083 y recomendaciones en http://localhost:8086. Funciones: detectora en http://localhost:8084 y notificadora en http://localhost:8085. Correos enviados: http://localhost:8025 (Mailpit).
 
 Verificación de toda la infraestructura (PowerShell, desde la raíz del repositorio):
 
