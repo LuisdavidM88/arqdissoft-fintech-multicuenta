@@ -15,8 +15,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /**
- * Consume MovimientoInusual (fm.alertas) y DatosEliminados (fm.consentimientos) con sus propias colas y publica
- * AlertaCreada en fm.alertas. Las declaraciones son idénticas a infra/rabbitmq/definitions.json.
+ * Consume MovimientoInusual (fm.alertas), y DatosEliminados y los eventos de consentimiento (fm.consentimientos) con
+ * sus propias colas, y publica AlertaCreada en fm.alertas. Las declaraciones son idénticas a infra/rabbitmq/definitions.json.
  */
 @Configuration
 public class ConfiguracionMensajeria {
@@ -26,6 +26,8 @@ public class ConfiguracionMensajeria {
     public static final String EXCHANGE_DLX = "fm.dlx";
     public static final String COLA_MOVIMIENTO_INUSUAL = "alertas.movimiento-inusual";
     public static final String COLA_DATOS_ELIMINADOS = "alertas.datos-eliminados";
+    public static final String COLA_CONSENTIMIENTO_OTORGADO = "alertas.consentimiento-otorgado";
+    public static final String COLA_CONSENTIMIENTO_REVOCADO = "alertas.consentimiento-revocado";
 
     @Bean
     TopicExchange exchangeAlertas() {
@@ -60,6 +62,56 @@ public class ConfiguracionMensajeria {
     @Bean
     Queue colaDatosEliminadosFallidos() {
         return colaDeFallidos(COLA_DATOS_ELIMINADOS);
+    }
+
+    @Bean
+    Queue colaConsentimientoOtorgado() {
+        return colaConFallidos(COLA_CONSENTIMIENTO_OTORGADO);
+    }
+
+    @Bean
+    Queue colaConsentimientoOtorgadoFallidos() {
+        return colaDeFallidos(COLA_CONSENTIMIENTO_OTORGADO);
+    }
+
+    @Bean
+    Queue colaConsentimientoRevocado() {
+        return colaConFallidos(COLA_CONSENTIMIENTO_REVOCADO);
+    }
+
+    @Bean
+    Queue colaConsentimientoRevocadoFallidos() {
+        return colaDeFallidos(COLA_CONSENTIMIENTO_REVOCADO);
+    }
+
+    @Bean
+    Binding enlaceConsentimientoOtorgado() {
+        return BindingBuilder.bind(colaConsentimientoOtorgado()).to(exchangeConsentimientos())
+                .with("consentimiento.otorgado");
+    }
+
+    @Bean
+    Binding enlaceConsentimientoRevocado() {
+        return BindingBuilder.bind(colaConsentimientoRevocado()).to(exchangeConsentimientos())
+                .with("consentimiento.revocado");
+    }
+
+    @Bean
+    Binding enlaceConsentimientoVencido() {
+        return BindingBuilder.bind(colaConsentimientoRevocado()).to(exchangeConsentimientos())
+                .with("consentimiento.vencido");
+    }
+
+    @Bean
+    Binding enlaceConsentimientoOtorgadoFallidos() {
+        return BindingBuilder.bind(colaConsentimientoOtorgadoFallidos()).to(exchangeMensajesFallidos())
+                .with(COLA_CONSENTIMIENTO_OTORGADO);
+    }
+
+    @Bean
+    Binding enlaceConsentimientoRevocadoFallidos() {
+        return BindingBuilder.bind(colaConsentimientoRevocadoFallidos()).to(exchangeMensajesFallidos())
+                .with(COLA_CONSENTIMIENTO_REVOCADO);
     }
 
     @Bean
