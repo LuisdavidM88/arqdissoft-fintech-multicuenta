@@ -231,6 +231,69 @@
       "arguments": {
         "x-queue-type": "classic"
       }
+    },
+    {
+      "name": "recomendaciones.consentimiento-otorgado",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "recomendaciones.consentimiento-otorgado"
+      }
+    },
+    {
+      "name": "recomendaciones.consentimiento-otorgado.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "recomendaciones.consentimiento-revocado",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "recomendaciones.consentimiento-revocado"
+      }
+    },
+    {
+      "name": "recomendaciones.consentimiento-revocado.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
+    },
+    {
+      "name": "recomendaciones.datos-eliminados",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 5,
+        "x-dead-letter-exchange": "fm.dlx",
+        "x-dead-letter-routing-key": "recomendaciones.datos-eliminados"
+      }
+    },
+    {
+      "name": "recomendaciones.datos-eliminados.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "classic"
+      }
     }
   ],
   "bindings": [
@@ -368,6 +431,62 @@
       "destination": "alertas.datos-eliminados.dlq",
       "destination_type": "queue",
       "routing_key": "alertas.datos-eliminados",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "recomendaciones.consentimiento-otorgado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.otorgado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "recomendaciones.consentimiento-otorgado.dlq",
+      "destination_type": "queue",
+      "routing_key": "recomendaciones.consentimiento-otorgado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "recomendaciones.consentimiento-revocado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.revocado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "recomendaciones.consentimiento-revocado",
+      "destination_type": "queue",
+      "routing_key": "consentimiento.vencido",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "recomendaciones.consentimiento-revocado.dlq",
+      "destination_type": "queue",
+      "routing_key": "recomendaciones.consentimiento-revocado",
+      "arguments": {}
+    },
+    {
+      "source": "fm.consentimientos",
+      "vhost": "/",
+      "destination": "recomendaciones.datos-eliminados",
+      "destination_type": "queue",
+      "routing_key": "datos.eliminados",
+      "arguments": {}
+    },
+    {
+      "source": "fm.dlx",
+      "vhost": "/",
+      "destination": "recomendaciones.datos-eliminados.dlq",
+      "destination_type": "queue",
+      "routing_key": "recomendaciones.datos-eliminados",
       "arguments": {}
     }
   ]
