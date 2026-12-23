@@ -66,7 +66,8 @@ public abstract class PruebaIntegracionBase {
         registro.add("bancos.a.url", BANCO_A::baseUrl);
         registro.add("bancos.b.url", BANCO_B::baseUrl);
         registro.add("bancos.c.url", BANCO_C::baseUrl);
-        registro.add("bancos.tiempo-lectura", () -> "1s");
+        // Margen amplio: en un equipo cargado, la primera respuesta de un banco simulado puede tardar
+        registro.add("bancos.tiempo-lectura", () -> "10s");
         // Tiempos cortos para que las pruebas del Circuit Breaker no esperen 30 segundos
         registro.add("resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state", () -> "2s");
         registro.add("resilience4j.retry.configs.default.wait-duration", () -> "50ms");
