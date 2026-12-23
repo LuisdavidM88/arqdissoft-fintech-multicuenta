@@ -10,12 +10,10 @@ import java.util.UUID;
 public interface EventoSalienteRepositorio extends JpaRepository<EventoSaliente, UUID> {
 
     /**
-     * Toma en orden los eventos aún no publicados. SKIP LOCKED permite varias réplicas del servicio: cada una
-     * publica filas distintas.
+     * Toma en orden los eventos pendientes; los publicados ya no están en la tabla. SKIP LOCKED permite varias
+     * réplicas del servicio: cada una publica filas distintas.
      */
-    @Query(value = "select * from evento_saliente where publicado_en is null order by creado_en "
+    @Query(value = "select * from evento_saliente order by creado_en "
             + "limit :limite for update skip locked", nativeQuery = true)
     List<EventoSaliente> bloquearPendientes(@Param("limite") int limite);
-
-    long countByPublicadoEnIsNull();
 }

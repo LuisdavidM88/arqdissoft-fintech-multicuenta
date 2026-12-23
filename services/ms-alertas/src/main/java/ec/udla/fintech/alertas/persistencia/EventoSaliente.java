@@ -32,9 +32,6 @@ public class EventoSaliente implements Persistable<UUID> {
     @Column(name = "creado_en", nullable = false)
     private Instant creadoEn;
 
-    @Column(name = "publicado_en")
-    private Instant publicadoEn;
-
     @Column(name = "intentos", nullable = false)
     private int intentos;
 
@@ -55,12 +52,6 @@ public class EventoSaliente implements Persistable<UUID> {
         e.carga = carga;
         e.creadoEn = creadoEn;
         return e;
-    }
-
-    public void marcarPublicado(Instant ahora) {
-        this.intentos++;
-        this.publicadoEn = ahora;
-        this.ultimoError = null;
     }
 
     public void registrarFallo(String error) {
@@ -98,10 +89,6 @@ public class EventoSaliente implements Persistable<UUID> {
 
     public Instant getCreadoEn() {
         return creadoEn;
-    }
-
-    public Instant getPublicadoEn() {
-        return publicadoEn;
     }
 
     public int getIntentos() {
