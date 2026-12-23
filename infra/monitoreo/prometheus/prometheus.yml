@@ -1,0 +1,49 @@
+# Prometheus consulta cada 10 s las métricas que ya publican los servicios de la plataforma
+global:
+  scrape_interval: 10s
+  scrape_timeout: 5s
+  evaluation_interval: 10s
+
+rule_files:
+  - /etc/prometheus/reglas.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  # Microservicios, gateway y funciones (Spring Boot Actuator con Micrometer)
+  - job_name: servicios
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["api-gateway:9080"]
+        labels: { servicio: api-gateway }
+      - targets: ["ms-cuentas:8081"]
+        labels: { servicio: ms-cuentas }
+      - targets: ["ms-consentimiento:8082"]
+        labels: { servicio: ms-consentimiento }
+      - targets: ["ms-alertas:8083"]
+        labels: { servicio: ms-alertas }
+      - targets: ["ms-recomendaciones:8086"]
+        labels: { servicio: ms-recomendaciones }
+      - targets: ["fn-detector:8084"]
+        labels: { servicio: fn-detector }
+      - targets: ["fn-notificador:8085"]
+        labels: { servicio: fn-notificador }
+
+  # Servicio de identidad: sus métricas salen por el puerto de administración, que no se publica
+  - job_name: identidad
+    metrics_path: /auth/metrics
+    static_configs:
+      - targets: ["keycloak:9000"]
+        labels: { servicio: keycloak }
+
+  # RabbitMQ, con el detalle de mensajes de cada cola
+  - job_name: rabbitmq
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics, queue_consumer_count]
+    static_configs:
+      - targets: ["rabbitmq:15692"]
+        labels: { servicio: rabbitmq }

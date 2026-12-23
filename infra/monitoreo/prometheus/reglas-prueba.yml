@@ -1,0 +1,123 @@
+# Pruebas de las alertas: qué debe dispararse, cuándo y qué no
+rule_files:
+  - reglas.yml
+evaluation_interval: 10s
+
+tests:
+  - name: un servicio caído avisa a los 30 s y no antes
+    interval: 10s
+    input_series:
+      - series: 'up{job="servicios", servicio="ms-alertas", instance="ms-alertas:8083"}'
+        values: "1 1 0 0 0 0 0 0"
+      - series: 'up{job="servicios", servicio="ms-cuentas", instance="ms-cuentas:8081"}'
+        values: "1x8"
+    alert_rule_test:
+      - eval_time: 40s
+        alertname: ServicioCaido
+        exp_alerts: []
+      - eval_time: 60s
+        alertname: ServicioCaido
+        exp_alerts:
+          - exp_labels: { severidad: critica, job: servicios, servicio: ms-alertas, instance: "ms-alertas:8083" }
+            exp_annotations:
+              resumen: "ms-alertas no responde"
+              accion: "Revisar el contenedor fm-ms-alertas. Los demás servicios siguen atendiendo."
+
+  - name: el circuito de un banco no afecta a los otros y la alerta termina al recuperarse
+    interval: 10s
+    input_series:
+      - series: 'resilience4j_circuitbreaker_state{servicio="ms-cuentas", name="banco-b", state="open"}'
+        values: "0 1 1 1 0 0 0 0"
+      - series: 'resilience4j_circuitbreaker_state{servicio="ms-cuentas", name="banco-b", state="half_open"}'
+        values: "0 0 0 0 1 0 0 0"
+      - series: 'resilience4j_circuitbreaker_state{servicio="ms-cuentas", name="banco-a", state="open"}'
+        values: "0x8"
+    alert_rule_test:
+      - eval_time: 40s
+        alertname: CircuitoDeBancoAbierto
+        exp_alerts:
+          - exp_labels: { severidad: advertencia, name: banco-b }
+            exp_annotations:
+              resumen: "El banco-b está fallando y su circuito se abrió"
+              accion: "Los usuarios ven el último saldo guardado. El circuito se cierra solo cuando el banco vuelve a responder."
+      - eval_time: 60s
+        alertname: CircuitoDeBancoAbierto
+        exp_alerts: []
+
+  - name: un mensaje en una cola de fallidos avisa, y uno en una cola normal no
+    interval: 10s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages{queue="alertas.movimiento-inusual.dlq", vhost="/"}'
+        values: "0 1 1 1 1 1 1"
+      - series: 'rabbitmq_detailed_queue_messages{queue="alertas.movimiento-inusual", vhost="/"}'
+        values: "5x7"
+    alert_rule_test:
+      - eval_time: 60s
+        alertname: MensajesFallidos
+        exp_alerts:
+          - exp_labels: { severidad: critica, queue: alertas.movimiento-inusual.dlq }
+            exp_annotations:
+              resumen: "Mensajes sin procesar en alertas.movimiento-inusual.dlq: 1"
+              accion: "Leer el mensaje en RabbitMQ, corregir la causa y devolverlo a su cola."
+
+  - name: una cola larga durante un minuto pide más réplicas
+    interval: 10s
+    input_series:
+      - series: 'rabbitmq_detailed_queue_messages_ready{queue="recomendaciones.movimiento-nuevo", vhost="/"}'
+        values: "150x12"
+    alert_rule_test:
+      - eval_time: 30s
+        alertname: ColaAcumulada
+        exp_alerts: []
+      - eval_time: 90s
+        alertname: ColaAcumulada
+        exp_alerts:
+          - exp_labels: { severidad: advertencia, queue: recomendaciones.movimiento-nuevo }
+            exp_annotations:
+              resumen: "Mensajes en espera en recomendaciones.movimiento-nuevo: 150"
+              accion: "Agregar réplicas del servicio que la consume."
+
+  - name: los errores del servidor avisan; las consultas de salud no cuentan
+    interval: 10s
+    input_series:
+      - series: 'http_server_requests_seconds_count{servicio="api-gateway", uri="UNKNOWN", status="200"}'
+        values: "0+90x30"
+      - series: 'http_server_requests_seconds_count{servicio="api-gateway", uri="UNKNOWN", status="503"}'
+        values: "0+10x30"
+      - series: 'http_server_requests_seconds_count{servicio="api-gateway", uri="/actuator/prometheus", status="200"}'
+        values: "0+9000x30"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ErroresEnLaEntrada
+        exp_alerts:
+          - exp_labels: { severidad: critica }
+            exp_annotations:
+              resumen: "El 10% de las peticiones termina en error del servidor"
+              accion: "Buscar en el tablero qué ruta falla y revisar su servicio."
+
+  - name: solo avisa la ruta lenta, y las peticiones con error no cuentan como lentas
+    interval: 10s
+    input_series:
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL", routeId="recomendaciones", le="1.0"}'
+        values: "0+0x60"
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL", routeId="recomendaciones", le="2.0"}'
+        values: "0+10x60"
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL", routeId="recomendaciones", le="+Inf"}'
+        values: "0+10x60"
+      # Peticiones que fallaron por un servicio apagado: tardan, pero no son una consulta lenta
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SERVER_ERROR", routeId="consentimiento", le="5.0"}'
+        values: "0+10x60"
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SERVER_ERROR", routeId="consentimiento", le="+Inf"}'
+        values: "0+10x60"
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL", routeId="alertas", le="1.0"}'
+        values: "0+10x60"
+      - series: 'spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL", routeId="alertas", le="+Inf"}'
+        values: "0+10x60"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: EntradaLenta
+        exp_alerts:
+          - exp_labels: { severidad: advertencia, routeId: recomendaciones }
+            exp_annotations:
+              resumen: "Las consultas de recomendaciones tardan 1.95s en el percentil 95"
+              accion: "Revisar la caché, las conexiones a la base y si el servicio necesita más réplicas."

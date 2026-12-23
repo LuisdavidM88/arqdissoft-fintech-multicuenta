@@ -1,0 +1,57 @@
+# Alertas de operación. Cada una vigila algo que la plataforma ya tiene: circuitos, colas, servicios y la entrada.
+# Se prueban con: promtool test rules reglas-prueba.yml
+groups:
+  - name: plataforma
+    rules:
+      - alert: ServicioCaido
+        expr: up == 0
+        for: 30s
+        labels: { severidad: critica }
+        annotations:
+          resumen: "{{ $labels.servicio }} no responde"
+          accion: "Revisar el contenedor fm-{{ $labels.servicio }}. Los demás servicios siguen atendiendo."
+
+      - alert: CircuitoDeBancoAbierto
+        expr: max by (name) (resilience4j_circuitbreaker_state{servicio="ms-cuentas", state=~"open|half_open"}) == 1
+        for: 10s
+        labels: { severidad: advertencia }
+        annotations:
+          resumen: "El {{ $labels.name }} está fallando y su circuito se abrió"
+          accion: "Los usuarios ven el último saldo guardado. El circuito se cierra solo cuando el banco vuelve a responder."
+
+      - alert: MensajesFallidos
+        expr: sum by (queue) (rabbitmq_detailed_queue_messages{queue=~".+[.]dlq"}) > 0
+        for: 30s
+        labels: { severidad: critica }
+        annotations:
+          resumen: "Mensajes sin procesar en {{ $labels.queue }}: {{ $value }}"
+          accion: "Leer el mensaje en RabbitMQ, corregir la causa y devolverlo a su cola."
+
+      - alert: ColaAcumulada
+        expr: sum by (queue) (rabbitmq_detailed_queue_messages_ready{queue!~".+[.]dlq"}) > 100
+        for: 1m
+        labels: { severidad: advertencia }
+        annotations:
+          resumen: "Mensajes en espera en {{ $labels.queue }}: {{ $value }}"
+          accion: "Agregar réplicas del servicio que la consume."
+
+      - alert: ErroresEnLaEntrada
+        expr: |
+          sum(rate(http_server_requests_seconds_count{servicio="api-gateway", uri!~"/actuator.*", status=~"5.."}[2m]))
+            / sum(rate(http_server_requests_seconds_count{servicio="api-gateway", uri!~"/actuator.*"}[2m])) > 0.05
+        for: 1m
+        labels: { severidad: critica }
+        annotations:
+          resumen: "El {{ $value | humanizePercentage }} de las peticiones termina en error del servidor"
+          accion: "Buscar en el tablero qué ruta falla y revisar su servicio."
+
+      # Solo cuenta las respuestas correctas: si un servicio está caído ya avisan las otras alertas
+      - alert: EntradaLenta
+        expr: |
+          histogram_quantile(0.95, sum by (routeId, le) (
+            rate(spring_cloud_gateway_requests_seconds_bucket{servicio="api-gateway", httpMethod="GET", outcome="SUCCESSFUL"}[5m]))) > 1
+        for: 2m
+        labels: { severidad: advertencia }
+        annotations:
+          resumen: "Las consultas de {{ $labels.routeId }} tardan {{ $value | humanizeDuration }} en el percentil 95"
+          accion: "Revisar la caché, las conexiones a la base y si el servicio necesita más réplicas."
