@@ -1,0 +1,35 @@
+# Envía las alertas por correo. En el entorno local el correo llega a Mailpit
+global:
+  resolve_timeout: 1m
+  smtp_smarthost: "mailpit:1025"
+  smtp_from: "monitoreo@fintech-multicuenta.local"
+  smtp_require_tls: false
+
+route:
+  receiver: operaciones
+  # Un aviso por cada servicio, banco, cola o ruta, para que el asunto diga exactamente qué falla
+  group_by: [alertname, servicio, name, queue, routeId]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+
+# Si el gateway está caído, no se avisa además de sus errores y su lentitud
+inhibit_rules:
+  - source_matchers: ['alertname="ServicioCaido"', 'servicio="api-gateway"']
+    target_matchers: ['alertname=~"ErroresEnLaEntrada|EntradaLenta"']
+
+receivers:
+  - name: operaciones
+    email_configs:
+      - to: "operaciones@fintech-multicuenta.local"
+        send_resolved: true
+        headers:
+          Subject: '{{ if eq .Status "firing" }}Alerta{{ else }}Resuelta{{ end }}: {{ (index .Alerts 0).Annotations.resumen }}'
+        html: ""
+        text: |
+          {{ range .Alerts }}{{ if eq .Status "firing" }}ALERTA{{ else }}RESUELTA{{ end }} · {{ .Labels.alertname }} ({{ .Labels.severidad }})
+          {{ .Annotations.resumen }}
+          {{ if eq .Status "firing" }}Qué hacer: {{ .Annotations.accion }}{{ else }}Ya se recuperó: {{ .EndsAt.Format "02/01/2006 15:04:05" }} UTC{{ end }}
+          Desde: {{ .StartsAt.Format "02/01/2006 15:04:05" }} UTC
+
+          {{ end }}Tablero: http://localhost:3001
