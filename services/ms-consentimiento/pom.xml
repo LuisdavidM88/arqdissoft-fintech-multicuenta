@@ -13,7 +13,7 @@
 
     <groupId>ec.udla.fintech</groupId>
     <artifactId>ms-consentimiento</artifactId>
-    <version>0.2.0</version>
+    <version>0.3.0</version>
     <name>ms-consentimiento</name>
     <description>Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP)</description>
 
