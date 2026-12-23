@@ -4,6 +4,12 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 
 **Diseño y Arquitectura de Software · UDLA** · David Morales
 
+## Problema y alcance
+
+Quien tiene cuentas en varios bancos debe entrar a una aplicación por cada una: no ve cuánto tiene en total, no nota los cobros repetidos y tarda en descubrir un movimiento que no hizo. Esta plataforma reúne esas cuentas en un solo lugar. Solo consulta: no hace transferencias ni pagos. Los tres bancos son simulados, con datos ficticios.
+
+El problema completo, los estilos de arquitectura con sus ventajas y riesgos, los patrones y el cumplimiento de la LOPDP se explican en [`docs/arquitectura.md`](docs/arquitectura.md).
+
 ## Arquitectura
 
 - Modelo C4 en IcePanel: [Nivel 1 · Contexto](https://s.icepanel.io/NB1pZ0su9uGM7r/A8Um), [Nivel 2 · Contenedores](https://s.icepanel.io/NB1pZ0su9uGM7r/HnJk), [Nivel 3 · Servicio de cuentas](https://s.icepanel.io/NB1pZ0su9uGM7r/DWme), [Nivel 3 · Servicio de consentimiento](https://s.icepanel.io/NB1pZ0su9uGM7r/G8Nz), [Nivel 3 · Servicio de alertas](https://s.icepanel.io/NB1pZ0su9uGM7r/3Tvl), [Nivel 3 · Servicio de recomendaciones](https://s.icepanel.io/NB1pZ0su9uGM7r/O9Kg)
@@ -17,6 +23,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`infra/vault`](infra/vault) | Gestor de claves: configuración de Vault, política de mínimo privilegio y rotación de la clave |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`infra/keycloak`](infra/keycloak) | Servicio de identidad: realm con roles, scopes, aplicaciones y usuarios de prueba |
+| [`infra/keycloak-tema`](infra/keycloak-tema) | Aspecto de las pantallas de inicio de sesión |
 | [`services/api-gateway`](services/api-gateway) | API Gateway: única entrada, validación del token, límite de peticiones y enrutamiento |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
@@ -30,6 +37,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
 | [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
+| [`docs/arquitectura.md`](docs/arquitectura.md) | Problema, alcance, estilos, decisiones, patrones y LOPDP |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos, claves y mensajería
@@ -52,7 +60,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | `fm.consentimientos` | `consentimiento.revocado`, `consentimiento.vencido` | `cuentas.consentimiento-revocado`, `alertas.consentimiento-revocado`, `recomendaciones.consentimiento-revocado` |
 | `fm.consentimientos` | `datos.eliminados` | `consentimiento.datos-eliminados`, `alertas.datos-eliminados`, `recomendaciones.datos-eliminados` |
 
-Cada cola es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
+Cada cola de trabajo es de tipo *quorum* con un límite de 5 entregas. Si un mensaje falla 5 veces pasa a su cola `.dlq` a través del exchange `fm.dlx`, así un mensaje defectuoso no bloquea a los demás.
 
 ## Bancos simulados
 
@@ -175,7 +183,7 @@ Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `so
 
 ## Funciones tipo Lambda (`funciones/`)
 
-Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógica es un solo `Function` o `Consumer` sin estado. Spring Cloud Stream lo conecta a RabbitMQ como disparador y `spring-cloud-function-web` lo expone también por HTTP, igual que un disparador HTTP de AWS Lambda; con el adaptador de AWS el mismo código se despliega en Lambda sin cambios. Usan las colas que ya existen en `definitions.json` y, tras tres intentos fallidos, RabbitMQ deja el mensaje en su cola `.dlq`.
+Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógica es un solo `Function` o `Consumer` sin estado. Spring Cloud Stream lo conecta a RabbitMQ como disparador y `spring-cloud-function-web` lo expone también por HTTP, igual que un disparador HTTP de AWS Lambda; al agregar el adaptador de AWS, la misma lógica se despliega en Lambda sin reescribirla. Usan las colas que ya existen en `definitions.json` y, tras tres intentos fallidos, RabbitMQ deja el mensaje en su cola `.dlq`.
 
 **Función detectora (`fn-detector`, puerto 8084).** Recibe cada `MovimientoNuevo` de `detector.movimiento-nuevo` y, si es inusual, publica `MovimientoInusual` en `fm.alertas`. Solo analiza débitos y compara con el contexto de gasto que trae el evento, sin consultar bases de datos:
 
@@ -205,7 +213,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 | `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe). Un teléfono avisa solo a la última persona que lo registró |
 | `GET /v1/reglas`, `POST /v1/reglas`, `PUT /v1/reglas/{id}`, `DELETE /v1/reglas/{id}` | Reglas de alerta del usuario |
 
-**Pruebas:** 17 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
+**Pruebas:** 18 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-alertas
@@ -296,7 +304,7 @@ En un iPhone, Expo Go exige además que el teléfono y la computadora usen la mi
 
 El segundo comando vuelve a dejar la plataforma en `localhost`, que es lo que esperan los demás scripts de prueba.
 
-**Pruebas:** 18 pruebas (sesión y renovación del token, conexión de un banco, avisos y pantallas) con Jest y React Native Testing Library. Se ejecutan al construir la imagen del servidor de desarrollo y en la integración continua.
+**Pruebas:** 23 pruebas (sesión y renovación del token, conexión de un banco, avisos y pantallas) con Jest y React Native Testing Library. Se ejecutan al construir la imagen del servidor de desarrollo y en la integración continua.
 
 ## Integración continua (GitHub Actions)
 
