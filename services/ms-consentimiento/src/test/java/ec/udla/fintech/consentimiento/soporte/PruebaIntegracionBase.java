@@ -3,6 +3,7 @@ package ec.udla.fintech.consentimiento.soporte;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import ec.udla.fintech.consentimiento.eventos.ConfiguracionMensajeria;
 import ec.udla.fintech.consentimiento.persistencia.EventoSalienteRepositorio;
@@ -45,9 +46,14 @@ public abstract class PruebaIntegracionBase {
     protected static final WireMockServer SERVICIO_CUENTAS =
             new WireMockServer(WireMockConfiguration.options().dynamicPort());
 
+    /** Keycloak simulado: token del servicio y borrado de usuarios. */
+    protected static final WireMockServer IDENTIDAD =
+            new WireMockServer(WireMockConfiguration.options().dynamicPort());
+
     static {
         Startables.deepStart(POSTGRES, RABBITMQ).join();
         SERVICIO_CUENTAS.start();
+        IDENTIDAD.start();
     }
 
     @DynamicPropertySource
@@ -62,6 +68,9 @@ public abstract class PruebaIntegracionBase {
         registro.add("spring.rabbitmq.listener.simple.retry.initial-interval", () -> "100ms");
         registro.add("servicios.cuentas.url", SERVICIO_CUENTAS::baseUrl);
         registro.add("servicios.cuentas.tiempo-lectura", () -> "1s");
+        registro.add("servicios.identidad.url", IDENTIDAD::baseUrl);
+        registro.add("servicios.identidad.secreto", () -> "secreto-de-prueba");
+        registro.add("consentimiento.borrado-acceso.cada", () -> "300ms");
         registro.add("consentimiento.eventos.relevo-ms", () -> "200");
         registro.add("consentimiento.eventos.espera-confirmacion-ms", () -> "2000");
     }
@@ -92,6 +101,13 @@ public abstract class PruebaIntegracionBase {
         Esperar.hasta(Duration.ofSeconds(10), () -> eventosSalientes.countByPublicadoEnIsNull() == 0);
         admin.purgeQueue(COLA_EVENTOS, false);
         SERVICIO_CUENTAS.resetAll();
+        IDENTIDAD.resetAll();
+        IDENTIDAD.stubFor(WireMock.post("/auth/realms/fintech/protocol/openid-connect/token")
+                .withRequestBody(WireMock.containing("client_id=ms-consentimiento"))
+                .withRequestBody(WireMock.containing("client_secret=secreto-de-prueba"))
+                .willReturn(WireMock.okJson("{\"access_token\":\"token-del-servicio\"}")));
+        IDENTIDAD.stubFor(WireMock.delete(WireMock.urlPathMatching("/auth/admin/realms/fintech/users/.+"))
+                .willReturn(WireMock.noContent()));
     }
 
     /** Lee todos los eventos que lleguen a la cola de la prueba hasta que pase la espera sin mensajes. */
