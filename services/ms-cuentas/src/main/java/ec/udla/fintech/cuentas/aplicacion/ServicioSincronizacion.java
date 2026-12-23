@@ -17,6 +17,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -67,8 +68,12 @@ public class ServicioSincronizacion {
         return sincronizaciones.save(Sincronizacion.terminada(titularId, inicio, reloj.instant(), resultados));
     }
 
+    public Optional<Sincronizacion> buscar(UUID titularId, UUID sincronizacionId) {
+        return sincronizaciones.findByIdAndTitularId(sincronizacionId, titularId);
+    }
+
     public Sincronizacion obtener(UUID titularId, UUID sincronizacionId) {
-        return sincronizaciones.findByIdAndTitularId(sincronizacionId, titularId)
+        return buscar(titularId, sincronizacionId)
                 .orElseThrow(() -> new RecursoNoEncontradoException("No existe la sincronización " + sincronizacionId));
     }
 }

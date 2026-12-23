@@ -28,6 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -92,8 +93,11 @@ public class ServicioCuentas {
     /** Devuelve la cuenta solo si existe, está activa y pertenece al titular. */
     @Transactional(readOnly = true)
     public CuentaVinculada obtener(UUID titularId, UUID cuentaId) {
-        return cuentas.findByIdAndTitularIdAndEstado(cuentaId, titularId, EstadoCuenta.ACTIVA)
-                .orElseThrow(() -> new CuentaNoVinculadaException(cuentaId));
+        return buscar(titularId, cuentaId).orElseThrow(() -> new CuentaNoVinculadaException(cuentaId));
+    }
+
+    public Optional<CuentaVinculada> buscar(UUID titularId, UUID cuentaId) {
+        return cuentas.findByIdAndTitularIdAndEstado(cuentaId, titularId, EstadoCuenta.ACTIVA);
     }
 
     /** Desvincula la cuenta y elimina sus movimientos y su saldo en caché (LOPDP: supresión). */
