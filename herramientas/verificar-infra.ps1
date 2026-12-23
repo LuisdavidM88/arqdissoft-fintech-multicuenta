@@ -1,4 +1,4 @@
-﻿# Verifica que las capas de datos, la mensajería y los tres bancos simulados respondan.
+﻿# Verifica que las capas de datos, Vault, la mensajería y los tres bancos simulados respondan.
 # Uso: .\herramientas\verificar-infra.ps1   (desde la raíz del repositorio, con docker compose up -d)
 $ErrorActionPreference = 'Continue'
 $resultados = @()
@@ -15,10 +15,14 @@ Registrar 'PostgreSQL' 'Bases por servicio' ($bases -match 'fm_cuentas' -and $ba
 $pong = docker exec fm-redis redis-cli -a redis_dev --no-auth-warning ping
 Registrar 'Redis' 'PING' ($pong -eq 'PONG') $pong
 
+# Vault: desbloqueado y con el motor Transit configurado
+$vault = docker exec fm-vault sh -c "test -f /tmp/vault-listo && vault status -format=json" | ConvertFrom-Json
+Registrar 'Vault' 'Desbloqueado y configurado' ($vault.initialized -and -not $vault.sealed) "version $($vault.version), almacenamiento $($vault.storage_type)"
+
 # RabbitMQ: colas y DLQ cargadas desde definitions.json
 $colas = curl.exe -s -u fintech:fintech_dev http://localhost:15672/api/queues | ConvertFrom-Json
 $nombres = ($colas | ForEach-Object { $_.name }) -join ', '
-Registrar 'RabbitMQ' 'Colas y DLQ' ($colas.Count -eq 10) "$($colas.Count) colas: $nombres"
+Registrar 'RabbitMQ' 'Colas y DLQ' ($colas.Count -ge 26) "$($colas.Count) colas: $nombres"
 
 # Banco A: token OAuth2 y saldo en JSON
 $token = curl.exe -s -X POST http://localhost:8091/oauth/token -d "grant_type=client_credentials&client_id=fintech-multicuenta&client_secret=secreto-banco-a" | ConvertFrom-Json

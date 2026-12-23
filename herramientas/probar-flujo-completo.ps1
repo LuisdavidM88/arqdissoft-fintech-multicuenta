@@ -128,6 +128,8 @@ foreach ($banco in 'BANCO_A', 'BANCO_B', 'BANCO_C') {
     if ($ok) { $vinculadas++ }
 }
 Verificar 'Vincular las cuentas de los bancos A, B y C' ($vinculadas -eq 3) "$vinculadas de 3 cuentas"
+$cifradas = docker exec fm-postgres psql -U fm_admin -d fm_cuentas -tAc "select count(*) from cuenta_vinculada where titular_id = '$titular' and numero_cifrado like 'vault:v%' and numero_huella like 'vault:v1:%'"
+Verificar 'Números de cuenta cifrados por Vault' ([int]$cifradas -eq 3) "$cifradas de 3 en fm_cuentas empiezan con vault:v"
 $s = Llamar POST "$URL_CUENTAS/v1/sincronizaciones" @{} $cliente
 $nuevos = 0; foreach ($b in (Lista $s.Cuerpo.bancos)) { $nuevos += [int]$b.movimientosNuevos }
 Verificar 'Sincronizar movimientos' ($s.Estado -eq 202 -and $nuevos -eq 25) "$nuevos movimientos nuevos publicados en fm.movimientos"
