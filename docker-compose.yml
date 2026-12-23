@@ -205,7 +205,7 @@ services:
 
   ms-alertas:
     build: ./services/ms-alertas
-    image: fintech-multicuenta/ms-alertas:0.2.1
+    image: fintech-multicuenta/ms-alertas:0.2.2
     container_name: fm-ms-alertas
     restart: unless-stopped
     environment:
@@ -388,10 +388,28 @@ services:
       - "3000:8080"
     networks: [publica]
 
+  # Servidor de Expo para abrir la aplicación móvil en un teléfono. Solo arranca con: docker compose --profile movil up
+  movil:
+    build: ./aplicaciones/movil
+    image: fintech-multicuenta/movil:0.1.0
+    container_name: fm-movil
+    profiles: [movil]
+    environment:
+      REACT_NATIVE_PACKAGER_HOSTNAME: ${IP_COMPUTADORA:-localhost}
+    ports:
+      - "8088:8088"
+      # Vuelta del inicio de sesión en Expo; solo desde esta computadora
+      - "127.0.0.1:8089:8089"
+    volumes:
+      - expo-sesion:/home/node/.expo
+    networks: [publica]
+
 volumes:
   postgres-datos:
   rabbitmq-datos:
   vault-datos:
+  # Cuenta de Expo de quien abre la aplicación en un iPhone; nunca pasa por el repositorio
+  expo-sesion:
 
 networks:
   # Red de la aplicación web: no llega a ningún servicio interno

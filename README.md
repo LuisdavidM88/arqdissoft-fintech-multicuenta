@@ -26,8 +26,10 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, probar el flujo completo y probar las caídas |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo y probar las caídas |
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
+| [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
+| [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos, claves y mensajería
@@ -200,7 +202,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 | Endpoint | Uso |
 |---|---|
 | `GET /v1/alertas?leida=`, `PATCH /v1/alertas/{id}` | Bandeja de alertas; marcar como leída o reconocida |
-| `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe) |
+| `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe). Un teléfono avisa solo a la última persona que lo registró |
 | `GET /v1/reglas`, `POST /v1/reglas`, `PUT /v1/reglas/{id}`, `DELETE /v1/reglas/{id}` | Reglas de alerta del usuario |
 
 **Pruebas:** 17 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
@@ -273,6 +275,44 @@ React 19 con TypeScript y Vite, servida por nginx en http://localhost:3000. Mues
 ```
 .\herramientas\probar-web.ps1
 ```
+
+## Aplicación móvil (`aplicaciones/movil`)
+
+React Native con Expo (SDK 58) y TypeScript, para iPhone y Android con el mismo código. Es para los titulares: tiene las mismas funciones que la web, menos la vista de soporte, y suma los avisos en el teléfono.
+
+- **Inicio de sesión.** Authorization Code con PKCE en el navegador del sistema: la aplicación nunca ve la clave. En el teléfono solo se guarda el token de refresco, cifrado en el llavero de iOS o el Keystore de Android; el de acceso vive en memoria. Como el de refresco sirve una sola vez, las peticiones que vencen juntas comparten la misma renovación.
+- **Contrato primero.** Sus tipos se generan del mismo contrato OpenAPI que los de la web, y habla con la misma entrada: el API Gateway.
+- **Avisos en el teléfono.** El permiso se pide cuando el titular toca «Activar avisos», y el dispositivo se registra en el servicio de alertas. En el entorno local el servicio de push es simulado, así que el propio teléfono muestra la alerta cuando la encuentra, con la aplicación abierta. Para recibirla también con la aplicación cerrada se configura un proyecto de Expo (`extra.eas.projectId` en `app.json`); el servidor no cambia.
+- **Tolerante a fallos.** Cada parte se carga por separado, los reintentos usan `Idempotency-Key` y sin conexión la sesión se conserva.
+
+Para abrirla en un teléfono hace falta la aplicación gratuita **Expo Go** y que el teléfono y la computadora estén en la misma red Wi-Fi. El script levanta el servidor de Expo en Docker (no hay que instalar Node), hace que la plataforma responda en la dirección de la red y muestra el código QR:
+
+```
+.\herramientas\abrir-movil.ps1
+.\herramientas\abrir-movil.ps1 -Cerrar
+```
+
+En un iPhone, Expo Go exige además que el teléfono y la computadora usen la misma cuenta gratuita de Expo. El script abre la página de Expo la primera vez y guarda la sesión en un volumen de Docker, fuera del repositorio; en Android no hace falta.
+
+El segundo comando vuelve a dejar la plataforma en `localhost`, que es lo que esperan los demás scripts de prueba.
+
+**Pruebas:** 18 pruebas (sesión y renovación del token, conexión de un banco, avisos y pantallas) con Jest y React Native Testing Library. Se ejecutan al construir la imagen del servidor de desarrollo y en la integración continua.
+
+## Integración continua (GitHub Actions)
+
+`.github/workflows/ci.yml` se ejecuta en cada cambio de `main` y en cada *pull request*:
+
+1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android.
+2. **Imágenes**: solo si todo lo anterior pasa, se construye la imagen de cada servicio, función y de la web.
+3. **Publicación** (solo en `main`): las imágenes se suben a Docker Hub como `<usuario>/fintech-<pieza>` con tres etiquetas: su versión, el commit del que salieron (`sha-…`), que sirve para volver a una versión anterior, y `latest`.
+
+Para activar la publicación:
+
+1. En Docker Hub: *Account settings → Personal access tokens → Generate new token*, con permiso *Read & Write*.
+2. En GitHub: *Settings → Secrets and variables → Actions*. En *Variables* se crea `DOCKERHUB_USUARIO` con el nombre de usuario de Docker Hub, y en *Secrets* se crea `DOCKERHUB_TOKEN` con el token.
+3. En *Actions → CI → Run workflow* se ejecuta de nuevo.
+
+Sin esos dos valores el flujo prueba y construye igual, pero no publica. El token nunca queda en el repositorio ni en los registros.
 
 ## Prueba de seguridad
 
