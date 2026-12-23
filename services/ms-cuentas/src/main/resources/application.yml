@@ -22,6 +22,8 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:fintech}
     password: ${RABBITMQ_PASSWORD:fintech_dev}
+    # El relevo espera la confirmación del broker antes de dar por publicado un evento
+    publisher-confirm-type: simple
     listener:
       simple:
         prefetch: 10
@@ -110,8 +112,17 @@ management:
 cuentas:
   cache:
     ttl-saldo: 5m
-  # Claves SOLO de desarrollo local. En el despliegue se entregan por variables de entorno desde el gestor
-  # de secretos y estas no se usan.
-  proteccion:
-    clave-cifrado: ${CUENTAS_CLAVE_CIFRADO:dv56VYAXpoQvESCsqSrUve6GrjFbgbDejAAQ43Rphvs=}
-    clave-huella: ${CUENTAS_CLAVE_HUELLA:S59ypEQXkc/OEZux2179kqmX4I6uaD2LO33hj+121GI=}
+  # Vault guarda las claves; el servicio solo tiene su identidad AppRole (valores de desarrollo local por defecto)
+  vault:
+    url: ${VAULT_URL:http://localhost:8200}
+    role-id: ${CUENTAS_VAULT_ROLE_ID:ms-cuentas}
+    secret-id: ${CUENTAS_VAULT_SECRET_ID:vault_cuentas_dev}
+    clave-numero: cuentas-numero
+    clave-huella: cuentas-huella
+    tiempo-conexion: 1s
+    tiempo-lectura: 2s
+  # Relevo de la bandeja de salida
+  eventos:
+    relevo-ms: 1000
+    lote: 50
+    espera-confirmacion-ms: 5000
