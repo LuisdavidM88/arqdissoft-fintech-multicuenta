@@ -3,12 +3,15 @@ package ec.udla.fintech.recomendaciones.soporte;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import ec.udla.fintech.recomendaciones.eventos.ConfiguracionMensajeria;
 import ec.udla.fintech.recomendaciones.persistencia.RecalculoPendienteRepositorio;
+import org.springframework.amqp.core.AmqpAdmin;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
+import org.springframework.amqp.core.QueueInformation;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -61,19 +64,35 @@ public abstract class PruebaIntegracionBase {
     @Autowired
     private RecalculoPendienteRepositorio pendientes;
 
-    /** Espera a que los consumidores vacíen las colas y el recálculo procese a todos los titulares marcados. */
+    @Autowired
+    private AmqpAdmin admin;
+
+    private static final List<String> COLAS = List.of(ConfiguracionMensajeria.COLA_MOVIMIENTO_NUEVO,
+            ConfiguracionMensajeria.COLA_CONSENTIMIENTO_OTORGADO, ConfiguracionMensajeria.COLA_CONSENTIMIENTO_REVOCADO,
+            ConfiguracionMensajeria.COLA_DATOS_ELIMINADOS);
+
+    /**
+     * Espera a que los consumidores vacíen las colas y el recálculo procese a todos los titulares marcados. Exige que
+     * siga así un segundo: un mensaje ya entregado al consumidor no cuenta en la cola, pero aún puede marcar titulares.
+     */
     protected void esperarRecalculo() {
-        try {
-            Thread.sleep(400);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-        Esperar.hasta(Duration.ofSeconds(15), () -> pendientes.contar() == 0);
-        try {
-            Thread.sleep(300);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        long[] tranquiloDesde = {0};
+        Esperar.hasta(Duration.ofSeconds(30), () -> {
+            boolean quedaTrabajo = pendientes.contar() > 0 || COLAS.stream().anyMatch(this::tieneMensajes);
+            if (quedaTrabajo) {
+                tranquiloDesde[0] = 0;
+                return false;
+            }
+            if (tranquiloDesde[0] == 0) {
+                tranquiloDesde[0] = System.nanoTime();
+            }
+            return System.nanoTime() - tranquiloDesde[0] >= Duration.ofSeconds(1).toNanos();
+        });
+    }
+
+    private boolean tieneMensajes(String cola) {
+        QueueInformation informacion = admin.getQueueInfo(cola);
+        return informacion != null && informacion.getMessageCount() > 0;
     }
 
     protected void movimiento(UUID titular, String banco, String tipo, String fecha, String monto, String descripcion) {
