@@ -1,6 +1,6 @@
 name: fintech-multicuenta
 
-# Capas de datos, gestor de claves, mensajería, identidad, API Gateway, microservicios, funciones y bancos simulados de la plataforma.
+# Capas de datos, gestor de claves, mensajería, identidad, API Gateway, microservicios, funciones, aplicación web y bancos simulados de la plataforma.
 # Los microservicios y las funciones no publican puertos: desde fuera solo se llega por el API Gateway (8080).
 # Para depurar uno directamente: docker compose -f docker-compose.yml -f docker-compose.puertos.yml up -d
 
@@ -147,7 +147,7 @@ services:
 
   ms-cuentas:
     build: ./services/ms-cuentas
-    image: fintech-multicuenta/ms-cuentas:0.4.0
+    image: fintech-multicuenta/ms-cuentas:0.5.0
     container_name: fm-ms-cuentas
     restart: unless-stopped
     environment:
@@ -183,7 +183,7 @@ services:
 
   ms-consentimiento:
     build: ./services/ms-consentimiento
-    image: fintech-multicuenta/ms-consentimiento:0.2.0
+    image: fintech-multicuenta/ms-consentimiento:0.3.0
     container_name: fm-ms-consentimiento
     restart: unless-stopped
     environment:
@@ -193,6 +193,8 @@ services:
       RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
       CUENTAS_URL: http://ms-cuentas:8081
+      IDENTIDAD_URL: http://keycloak:8080
+      CONSENTIMIENTO_CLIENTE_SECRETO: ${CONSENTIMIENTO_CLIENTE_SECRETO:-consentimiento_cliente_dev}
     depends_on:
       postgres:
         condition: service_healthy
@@ -317,6 +319,8 @@ services:
       KC_DB_PASSWORD: ${IDENTIDAD_DB_PASSWORD:-identidad_dev}
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev}
+      # Secreto de la cuenta de servicio de ms-consentimiento; lo usa la importación del realm
+      CONSENTIMIENTO_CLIENTE_SECRETO: ${CONSENTIMIENTO_CLIENTE_SECRETO:-consentimiento_cliente_dev}
       KC_HTTP_ENABLED: "true"
       KC_HTTP_RELATIVE_PATH: /auth
       # Dirección que ven el navegador y el móvil: es el emisor de los tokens
@@ -372,12 +376,26 @@ services:
         condition: service_healthy
     networks: [aplicacion]
 
+  # Aplicación web (React). Son archivos estáticos: el navegador habla directamente con el API Gateway
+  web:
+    build: ./aplicaciones/web
+    image: fintech-multicuenta/web:0.1.0
+    container_name: fm-web
+    restart: unless-stopped
+    environment:
+      URL_API: ${URL_PUBLICA:-http://localhost:8080}
+    ports:
+      - "3000:8080"
+    networks: [publica]
+
 volumes:
   postgres-datos:
   rabbitmq-datos:
   vault-datos:
 
 networks:
+  # Red de la aplicación web: no llega a ningún servicio interno
+  publica:
   # Red del gateway con los microservicios, el servicio de identidad y Redis
   aplicacion:
   # Red interna de datos y mensajería

@@ -26,7 +26,8 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar el flujo completo y probar las caídas |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, probar el flujo completo y probar las caídas |
+| [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos, claves y mensajería
@@ -88,6 +89,7 @@ El gateway es la única entrada a la plataforma: http://localhost:8080. Los micr
 - El token de acceso dura 5 minutos y el de refresco sirve una sola vez.
 - El token de acceso lleva solo el identificador, los roles y los scopes; el nombre y el correo van en el token de identidad (minimización, LOPDP).
 - Quien se registra recibe el rol `cliente` y confirma su correo. Después de 5 claves equivocadas la cuenta se bloquea por un tiempo.
+- El servicio de consentimiento tiene su propio cliente (`ms-consentimiento`, *client credentials*) con un solo permiso: administrar usuarios, para borrar al titular cuando se atiende su solicitud de eliminación.
 - Usuarios de desarrollo: `ana.cliente@correo.ec` (clave `Cliente.Dev2026`) y `sara.soporte@fintech.local` (clave `Soporte.Dev2026`, rol `soporte`). El cliente `pruebas-locales` permite a los scripts pedir un token con usuario y clave. Los tres son solo para el entorno local y se quitan al desplegar.
 
 **Pruebas:** 40 pruebas con Redis 7.4 real, tokens firmados en la prueba y los servicios simulados con WireMock:
@@ -106,12 +108,12 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 - **Bandeja de salida (Transactional Outbox).** `MovimientoNuevo` y `DatosEliminados` se guardan en `evento_saliente` en la misma transacción que los datos. Un relevo los publica cada segundo, en orden, y los borra cuando RabbitMQ confirma que los recibió, para no conservar una copia de los movimientos. Si el broker cae, la sincronización sigue funcionando y los eventos salen cuando vuelve.
 - **Eventos.** Cada movimiento nuevo se publica como `MovimientoNuevo` en el exchange `fm.movimientos`. El evento incluye el promedio de gasto de los 30 días anteriores para que el detector pueda comparar sin consultar otra base, y un `idEvento` para que los consumidores no lo procesen dos veces. No lleva el número de cuenta.
 - **Errores homogéneos.** Los errores de los tres bancos se traducen a las mismas excepciones: banco no disponible (tiempo agotado, 5xx o circuito abierto), credenciales rechazadas, cuenta inexistente o respuesta inválida. La API responde con el esquema `Error` del contrato.
-- **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila.
+- **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, única en la base. Repetir `POST /v1/cuentas` o `POST /v1/sincronizaciones` con la misma cabecera `Idempotency-Key` devuelve el resultado original. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila.
 - **LOPDP.** El número de cuenta se guarda cifrado por Vault, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). Al desvincular una cuenta se eliminan sus movimientos y su saldo en caché. El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
 - **Vault (motor Transit).** El servicio envía el número a Vault y recibe el valor cifrado con AES-256-GCM (`vault:v1:...`); las claves nunca salen de Vault ni están en el código o en variables de entorno. Se identifica con AppRole, recibe un token de una hora y su política solo le permite cifrar, descifrar y calcular la huella. La clave se puede rotar sin volver a cifrar lo guardado (`docker exec fm-vault sh /vault/arranque/rotar-clave.sh`). Si Vault no responde, los saldos salen de la caché o del último guardado, y vincular o sincronizar responde `503 SERVICIO_NO_DISPONIBLE`: nunca se guarda un número sin cifrar.
 - **Consentimiento.** El servicio guarda una copia local de los consentimientos que publica el servicio de consentimiento, así decide sin llamarlo en cada operación y sigue funcionando si ese servicio cae. Vincular una cuenta o consultar su saldo exige el alcance `SALDOS` vigente para el banco; sin él responde `422 SIN_CONSENTIMIENTO` y no llama al banco. Los movimientos solo se traen con el alcance `MOVIMIENTOS` (minimización). La fecha de vigencia se revisa también localmente, aunque todavía no llegue el evento de vencimiento.
 - **Revocación.** Al recibir `ConsentimientoRevocado` o `ConsentimientoVencido`, si ya no queda `SALDOS` vigente para ese banco se desvinculan sus cuentas y se borran sus movimientos y su saldo en caché; si solo se perdió `MOVIMIENTOS`, se borran los movimientos. Después publica `DatosEliminados` para que quede en la auditoría del titular. El consumidor es idempotente, acepta eventos fuera de orden (un estado terminado no se reabre) y, tras tres intentos fallidos, deja el mensaje en su cola `.dlq`.
-- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento`, `sincronizacion`, `autorizacion_banco` y `evento_saliente`.
+- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento`, `sincronizacion`, `autorizacion_banco`, `evento_saliente` y `llave_idempotencia`.
 
 | Endpoint | Uso |
 |---|---|
@@ -124,7 +126,7 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 
 El titular se identifica con la cabecera `X-Titular-Id`, que pone el API Gateway después de validar el token. El servicio no se expone fuera de la red interna.
 
-**Pruebas:** 78 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4, RabbitMQ 4.1 y Vault 1.20 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
+**Pruebas:** 79 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4, RabbitMQ 4.1 y Vault 1.20 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-cuentas
@@ -137,7 +139,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8082. Registra las autorizaciones del 
 - **Consentimiento específico.** Cada consentimiento es para un banco, una finalidad (`CONSOLIDAR_SALDOS`, `RECOMENDAR_AHORRO`, `DETECTAR_MOVIMIENTOS_INUSUALES`) y un alcance (`SALDOS`, `MOVIMIENTOS`), con vigencia máxima de 12 meses y aceptación expresa de los términos. Solo puede haber uno vigente por banco y finalidad.
 - **Bandeja de salida (Transactional Outbox).** El cambio, su registro de auditoría y su evento se guardan en la misma transacción. Un relevo publica los eventos pendientes cada segundo, en orden, y solo los marca como publicados cuando RabbitMQ confirma que los recibió (*publisher confirms*). Si el broker cae, los eventos esperan en la tabla y salen cuando vuelve: una revocación nunca se pierde. Con varias réplicas, `FOR UPDATE SKIP LOCKED` reparte las filas sin publicar dos veces.
 - **Vencimiento.** Una tarea programada revisa cada hora los consentimientos cuya fecha pasó, los marca `VENCIDO` y publica `ConsentimientoVencido`.
-- **Derechos del titular.** Acceso (JSON) y portabilidad (CSV) con sus datos, consentimientos y cuentas; las cuentas las entrega el servicio de cuentas con un límite de 2 s, y si no responde la respuesta llega igual, marcada con la cabecera `X-Datos-Parciales`. Rectificación de nombre, correo y teléfono. Solicitudes de eliminación u oposición que atiende el rol soporte: una eliminación atendida revoca todos los consentimientos (el servicio de cuentas borra los datos bancarios) y elimina los datos de contacto.
+- **Derechos del titular.** Acceso (JSON) y portabilidad (CSV) con sus datos, consentimientos y cuentas; las cuentas las entrega el servicio de cuentas con un límite de 2 s, y si no responde la respuesta llega igual, marcada con la cabecera `X-Datos-Parciales`. Rectificación de nombre, correo y teléfono. Solicitudes de eliminación u oposición que atiende el rol soporte: una eliminación atendida revoca todos los consentimientos (el servicio de cuentas borra los datos bancarios), elimina los datos de contacto y borra al usuario en Keycloak. Si Keycloak no responde, el pedido queda en `cuenta_acceso_por_borrar` y se reintenta hasta completarlo.
 - **Auditoría.** Cada consulta, exportación, cambio y revocación queda registrada con su actor (`titular`, `soporte:{id}`, `sistema` o `servicio-cuentas`). La tabla es de solo inserción: un *trigger* de PostgreSQL impide modificar o borrar registros. El titular ve también cuándo un analista consultó su auditoría.
 - **Idempotencia.** `POST /v1/consentimientos` y `POST /v1/titular/solicitudes` aceptan la cabecera `Idempotency-Key`: si la app móvil reintenta, recibe el mismo recurso sin duplicarlo.
 
@@ -152,9 +154,9 @@ Spring Boot 3.5 con Java 21, en el puerto 8082. Registra las autorizaciones del 
 
 El rol llega en la cabecera `X-Rol` (`cliente` o `soporte`) junto a `X-Titular-Id`; ambas las pone el API Gateway a partir del token.
 
-Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `solicitud`, `registro_auditoria`, `evento_saliente` y `llave_idempotencia`.
+Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `solicitud`, `registro_auditoria`, `evento_saliente`, `llave_idempotencia` y `cuenta_acceso_por_borrar`.
 
-**Pruebas:** 19 pruebas automáticas con PostgreSQL 17 y RabbitMQ 4.1 reales (Testcontainers) y el servicio de cuentas simulado con WireMock:
+**Pruebas:** 23 pruebas automáticas con PostgreSQL 17 y RabbitMQ 4.1 reales (Testcontainers) y el servicio de cuentas simulado con WireMock:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-consentimiento
@@ -246,6 +248,32 @@ Spring Boot 3.5 con Java 21, en el puerto 8086. Alimenta el tablero con los gast
 .\herramientas\probar-servicio.ps1 -Servicio ms-recomendaciones
 ```
 
+## Aplicación web (`aplicaciones/web`)
+
+React 19 con TypeScript y Vite, servida por nginx en http://localhost:3000. Muestra las cuentas de todos los bancos como una libreta: un renglón por movimiento, y lo inusual que el titular aún no reconoce queda resaltado.
+
+| Página | Qué hace |
+|---|---|
+| Libreta | Saldo total, cuentas, últimos movimientos, gastos por categoría y recomendaciones de ahorro |
+| Movimientos | Todos los movimientos con filtros por banco, tipo y fechas |
+| Alertas | Reconocer un movimiento o saber qué hacer si no es propio; reglas de aviso |
+| Bancos | Conectar un banco, dar o retirar cada permiso y desvincular cuentas |
+| Mis datos | Contacto, descarga en CSV o JSON, solicitudes y registro de quién vio los datos |
+| Solicitudes y Auditoría | Solo para el rol `soporte` |
+
+- **Inicio de sesión.** Authorization Code con PKCE contra Keycloak. Los tokens viven solo en la memoria de la página, nunca en el almacenamiento del navegador; al recargar, la sesión se recupera con Keycloak sin volver a pedir la clave.
+- **Contrato primero.** Los tipos de TypeScript se generan del contrato OpenAPI (`npm run tipos`): si la API cambia, la web no compila hasta ajustarse.
+- **Tolerante a fallos.** Cada parte de la pantalla se carga por separado: si cae un servicio, solo esa parte lo avisa. Los reintentos usan `Idempotency-Key`, así no duplican nada. Si un banco no responde se muestra el último saldo con su hora.
+- **Privacidad (LOPDP).** Al conectar un banco solo viene marcado el permiso indispensable; cada finalidad se autoriza aparte y antes de retirarla se explica qué datos se borran.
+- **Seguridad.** La política CSP solo permite ejecutar código propio y conectarse con el gateway. La imagen corre sin privilegios y no guarda ninguna clave.
+- **Accesibilidad.** Se usa con teclado y lector de pantalla, se adapta al móvil y ningún dato depende solo del color.
+
+**Pruebas:** 23 pruebas (cliente de la API, conexión de un banco, roles, permisos y fallas de servicios) con el gateway simulado por MSW. Se ejecutan, junto con el análisis del código, al construir la imagen: si algo falla, la imagen no se crea. `herramientas/probar-web.ps1` comprueba la aplicación publicada y que una eliminación atendida borre también al usuario de Keycloak:
+
+```
+.\herramientas\probar-web.ps1
+```
+
 ## Prueba de seguridad
 
 `herramientas/probar-seguridad.ps1` revisa la entrada a la plataforma: inicia sesión con las mismas pantallas que usa el navegador (Authorization Code con PKCE), comprueba el contenido y la duración del token, que uno alterado se rechaza, que no se puede suplantar a otro titular, los permisos de `cliente` y `soporte`, el límite de peticiones, el bloqueo por claves equivocadas, los orígenes web permitidos y que ningún servicio interno sea accesible desde fuera.
@@ -287,11 +315,17 @@ docker compose up -d --build
 docker compose ps
 ```
 
-La plataforma queda en http://localhost:8080 (API Gateway) y los correos enviados en http://localhost:8025 (Mailpit). Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
+La aplicación web queda en http://localhost:3000, el API Gateway en http://localhost:8080 y los correos enviados en http://localhost:8025 (Mailpit). Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
 
 ```
 docker compose up -d --wait postgres
 docker exec fm-postgres bash /docker-entrypoint-initdb.d/01-bases-por-servicio.sh
+```
+
+Si el realm de Keycloak ya se había importado, los cambios posteriores se aplican así (en `cmd`):
+
+```
+docker exec -i fm-keycloak bash -s < infra/keycloak/actualizar-realm.sh
 ```
 
 Para depurar un microservicio directamente, `docker-compose.puertos.yml` publica sus puertos (8081 a 8086) y la consola de Keycloak (8180) solo en este equipo:
