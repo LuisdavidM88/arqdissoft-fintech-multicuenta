@@ -56,8 +56,9 @@ paths:
       tags: [Cuentas]
       summary: Lista las cuentas vinculadas con el saldo consolidado
       description: |
-        Devuelve cada cuenta con su último saldo. Si un banco no responde, el saldo sale de la caché
-        con `esReciente: false` y la fecha en que se obtuvo (Circuit Breaker con Cache-Aside).
+        Devuelve cada cuenta con su último saldo. El saldo se guarda 5 minutos en caché (Cache-Aside).
+        Si un banco no responde (Circuit Breaker), se devuelve el último saldo guardado con `fuenteSaldo: CACHE`,
+        `esReciente: false` y la fecha en que se obtuvo.
       operationId: listarCuentas
       responses:
         '200':
@@ -94,6 +95,8 @@ paths:
         '409': { $ref: '#/components/responses/Conflicto' }
         '422': { $ref: '#/components/responses/NoProcesable' }
         '429': { $ref: '#/components/responses/DemasiadasPeticiones' }
+        '502': { $ref: '#/components/responses/ErrorBanco' }
+        '503': { $ref: '#/components/responses/ServicioNoDisponible' }
   /v1/cuentas/{cuentaId}:
     parameters:
       - $ref: '#/components/parameters/CuentaId'
@@ -189,6 +192,7 @@ paths:
               schema: { $ref: '#/components/schemas/Sincronizacion' }
         '401': { $ref: '#/components/responses/NoAutenticado' }
         '429': { $ref: '#/components/responses/DemasiadasPeticiones' }
+        '503': { $ref: '#/components/responses/ServicioNoDisponible' }
   /v1/sincronizaciones/{sincronizacionId}:
     parameters:
       - name: sincronizacionId
@@ -698,7 +702,7 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
-          example: { codigo: YA_VINCULADA, mensaje: La cuenta ya está vinculada., status: 409, ruta: /v1/cuentas, fecha: '2026-12-17T16:00:00Z' }
+          example: { codigo: CUENTA_YA_VINCULADA, mensaje: Esa cuenta ya está vinculada., status: 409, ruta: /v1/cuentas, fecha: '2026-12-17T16:00:00Z' }
     NoProcesable:
       description: La petición es válida pero no se puede cumplir
       content:
@@ -715,6 +719,20 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
           example: { codigo: LIMITE_SUPERADO, mensaje: Demasiadas peticiones; intenta en unos segundos., status: 429, ruta: /v1/sincronizaciones, fecha: '2026-12-17T16:00:00Z' }
+    ErrorBanco:
+      description: El banco respondió con un error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: ERROR_BANCO, mensaje: El banco respondió con un error., detalle: BANCO_B, status: 502, ruta: /v1/cuentas, fecha: '2026-12-22T16:00:00Z' }
+    ServicioNoDisponible:
+      description: |
+        No se puede completar por ahora. `BANCO_NO_DISPONIBLE` si el banco no responde o su circuito está abierto;
+        `SERVICIO_NO_DISPONIBLE` si no se puede cifrar o descifrar el número de cuenta (nunca se guarda sin cifrar).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { codigo: BANCO_NO_DISPONIBLE, mensaje: El banco no responde en este momento. Intenta más tarde., detalle: BANCO_B, status: 503, ruta: /v1/cuentas, fecha: '2026-12-22T16:00:00Z' }
   schemas:
     Error:
       type: object
