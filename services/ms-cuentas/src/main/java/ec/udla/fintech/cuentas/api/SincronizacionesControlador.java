@@ -1,5 +1,6 @@
 package ec.udla.fintech.cuentas.api;
 
+import ec.udla.fintech.cuentas.aplicacion.Idempotencia;
 import ec.udla.fintech.cuentas.aplicacion.ServicioSincronizacion;
 import ec.udla.fintech.cuentas.persistencia.Sincronizacion;
 import org.springframework.http.HttpStatus;
@@ -20,9 +21,11 @@ import java.util.UUID;
 public class SincronizacionesControlador {
 
     private final ServicioSincronizacion servicio;
+    private final Idempotencia idempotencia;
 
-    public SincronizacionesControlador(ServicioSincronizacion servicio) {
+    public SincronizacionesControlador(ServicioSincronizacion servicio, Idempotencia idempotencia) {
         this.servicio = servicio;
+        this.idempotencia = idempotencia;
     }
 
     /**
@@ -32,9 +35,13 @@ public class SincronizacionesControlador {
     @PostMapping
     public ResponseEntity<Respuestas.SincronizacionRespuesta> sincronizar(
             @RequestHeader(name = Titular.CABECERA, required = false) String titular,
+            @RequestHeader(name = Titular.IDEMPOTENCIA, required = false) UUID llave,
             @RequestBody(required = false) Respuestas.SincronizacionCrear solicitud) {
-        Sincronizacion s = servicio.sincronizarTitular(Titular.desde(titular),
-                solicitud != null ? solicitud.bancos() : null);
+        UUID titularId = Titular.desde(titular);
+        Sincronizacion s = idempotencia.ejecutar(titularId, "sincronizar", llave,
+                id -> servicio.buscar(titularId, id),
+                () -> servicio.sincronizarTitular(titularId, solicitud != null ? solicitud.bancos() : null),
+                Sincronizacion::getId);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .location(URI.create("/v1/sincronizaciones/" + s.getId()))
                 .body(Respuestas.SincronizacionRespuesta.de(s));

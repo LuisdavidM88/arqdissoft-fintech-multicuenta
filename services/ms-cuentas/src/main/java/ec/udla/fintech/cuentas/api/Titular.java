@@ -9,6 +9,7 @@ import java.util.UUID;
 final class Titular {
 
     static final String CABECERA = "X-Titular-Id";
+    static final String IDEMPOTENCIA = "Idempotency-Key";
 
     private Titular() {
     }

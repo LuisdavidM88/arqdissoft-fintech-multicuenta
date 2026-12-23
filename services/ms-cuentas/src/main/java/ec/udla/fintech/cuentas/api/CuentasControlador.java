@@ -1,5 +1,6 @@
 package ec.udla.fintech.cuentas.api;
 
+import ec.udla.fintech.cuentas.aplicacion.Idempotencia;
 import ec.udla.fintech.cuentas.aplicacion.SaldoConsultado;
 import ec.udla.fintech.cuentas.aplicacion.ServicioCuentas;
 import ec.udla.fintech.cuentas.aplicacion.ServicioSaldos;
@@ -27,10 +28,13 @@ public class CuentasControlador {
 
     private final ServicioCuentas servicioCuentas;
     private final ServicioSaldos servicioSaldos;
+    private final Idempotencia idempotencia;
 
-    public CuentasControlador(ServicioCuentas servicioCuentas, ServicioSaldos servicioSaldos) {
+    public CuentasControlador(ServicioCuentas servicioCuentas, ServicioSaldos servicioSaldos,
+                              Idempotencia idempotencia) {
         this.servicioCuentas = servicioCuentas;
         this.servicioSaldos = servicioSaldos;
+        this.idempotencia = idempotencia;
     }
 
     /** Cuentas del titular con su saldo y el saldo consolidado (en USD). */
@@ -49,9 +53,14 @@ public class CuentasControlador {
     @PostMapping
     public ResponseEntity<Respuestas.Cuenta> vincular(
             @RequestHeader(name = Titular.CABECERA, required = false) String titular,
+            @RequestHeader(name = Titular.IDEMPOTENCIA, required = false) UUID llave,
             @Valid @RequestBody Respuestas.CuentaVincular solicitud) {
-        CuentaVinculada cuenta = servicioCuentas.vincular(Titular.desde(titular), solicitud.bancoId(),
-                solicitud.numeroCuenta(), solicitud.alias());
+        UUID titularId = Titular.desde(titular);
+        CuentaVinculada cuenta = idempotencia.ejecutar(titularId, "vincular-cuenta", llave,
+                id -> servicioCuentas.buscar(titularId, id),
+                () -> servicioCuentas.vincular(titularId, solicitud.bancoId(), solicitud.numeroCuenta(),
+                        solicitud.alias()),
+                CuentaVinculada::getId);
         SaldoConsultado saldo = servicioSaldos.consultar(cuenta);
         return ResponseEntity.created(URI.create("/v1/cuentas/" + cuenta.getId()))
                 .body(Respuestas.Cuenta.de(cuenta, saldo));
