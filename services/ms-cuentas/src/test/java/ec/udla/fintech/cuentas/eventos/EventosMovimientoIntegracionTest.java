@@ -16,8 +16,10 @@ import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.core.TopicExchange;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.IllegalTransactionStateException;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -43,6 +45,9 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
     private AmqpAdmin admin;
 
     @Autowired
+    private BandejaSalida bandeja;
+
+    @Autowired
     private ObjectMapper json;
 
     @BeforeEach
@@ -52,6 +57,7 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
         admin.declareExchange(exchange);
         admin.declareQueue(cola);
         admin.declareBinding(BindingBuilder.bind(cola).to(exchange).with(ConfiguracionMensajeria.CLAVE_MOVIMIENTO_NUEVO));
+        esperarBandejaVacia();
         admin.purgeQueue(COLA, false);
     }
 
@@ -91,6 +97,16 @@ class EventosMovimientoIntegracionTest extends PruebaIntegracionBase {
         // Débitos de los 30 días anteriores: 86.45 + 10.99 + 7.80 + 25.00 + 5.99 + 18.60 + 42.30 = 197.13 / 7
         assertThat(atipico.at("/contexto/cantidadDebitos30Dias").asInt()).isEqualTo(7);
         assertThat(atipico.at("/contexto/promedioDebito30Dias").decimalValue()).isEqualByComparingTo("28.16");
+        // Lo ya publicado no se conserva en la bandeja de salida
+        esperarBandejaVacia();
+    }
+
+    @Test
+    void unEventoSoloSePuedeGuardarDentroDeLaTransaccionDeSusDatos() {
+        EventoDatosEliminados evento = new EventoDatosEliminados(UUID.randomUUID(), EventoDatosEliminados.TIPO, 1,
+                Instant.now(), UUID.randomUUID(), BancoId.BANCO_A, UUID.randomUUID(), 1, 1, false);
+
+        assertThatThrownBy(() -> bandeja.guardar(evento)).isInstanceOf(IllegalTransactionStateException.class);
     }
 
     @Test

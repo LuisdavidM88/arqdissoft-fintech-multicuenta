@@ -77,6 +77,7 @@ class ConsentimientosCuentasIntegracionTest extends PruebaIntegracionBase {
         Queue cola = new Queue(COLA_ELIMINADOS, false);
         admin.declareQueue(cola);
         admin.declareBinding(BindingBuilder.bind(cola).to(exchange).with(ConfiguracionMensajeria.CLAVE_DATOS_ELIMINADOS));
+        esperarBandejaVacia();
         admin.purgeQueue(COLA_ELIMINADOS, false);
     }
 
