@@ -1,7 +1,7 @@
 name: fintech-multicuenta
 
-# Capas de datos, mensajería y bancos simulados de la plataforma.
-# Los demás microservicios, el gateway, Keycloak y Vault se agregan a este archivo en las siguientes etapas.
+# Capas de datos, gestor de claves, mensajería, microservicios, funciones y bancos simulados de la plataforma.
+# El gateway, Keycloak y el monitoreo se agregan a este archivo en las siguientes etapas.
 
 services:
   postgres:
@@ -74,6 +74,27 @@ services:
       retries: 5
     networks: [datos]
 
+  # Gestor de claves: cifra el número de cuenta (motor Transit). Sin puerto publicado: solo lo alcanza ms-cuentas
+  vault:
+    image: hashicorp/vault:1.20
+    container_name: fm-vault
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/vault/arranque/iniciar.sh"]
+    environment:
+      VAULT_ADDR: http://127.0.0.1:8200
+      CUENTAS_VAULT_ROLE_ID: ${CUENTAS_VAULT_ROLE_ID:-ms-cuentas}
+      CUENTAS_VAULT_SECRET_ID: ${CUENTAS_VAULT_SECRET_ID:-vault_cuentas_dev}
+    volumes:
+      - ./infra/vault:/vault/arranque:ro
+      - vault-datos:/vault/file
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /tmp/vault-listo && vault status > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks: [secretos]
+
   banco-a:
     image: wiremock/wiremock:3.13.1
     container_name: fm-banco-a
@@ -124,7 +145,7 @@ services:
 
   ms-cuentas:
     build: ./services/ms-cuentas
-    image: fintech-multicuenta/ms-cuentas:0.3.0
+    image: fintech-multicuenta/ms-cuentas:0.4.0
     container_name: fm-ms-cuentas
     restart: unless-stopped
     environment:
@@ -135,6 +156,9 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_USER: ${RABBITMQ_USER:-fintech}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-fintech_dev}
+      VAULT_URL: http://vault:8200
+      CUENTAS_VAULT_ROLE_ID: ${CUENTAS_VAULT_ROLE_ID:-ms-cuentas}
+      CUENTAS_VAULT_SECRET_ID: ${CUENTAS_VAULT_SECRET_ID:-vault_cuentas_dev}
       BANCO_A_URL: http://banco-a:8080
       BANCO_B_URL: http://banco-b:8080
       BANCO_C_URL: http://banco-c:8080
@@ -147,13 +171,15 @@ services:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+      vault:
+        condition: service_healthy
       banco-a:
         condition: service_healthy
       banco-b:
         condition: service_healthy
       banco-c:
         condition: service_healthy
-    networks: [datos, bancos]
+    networks: [datos, secretos, bancos]
 
   ms-consentimiento:
     build: ./services/ms-consentimiento
@@ -290,10 +316,13 @@ services:
 volumes:
   postgres-datos:
   rabbitmq-datos:
+  vault-datos:
 
 networks:
   # Red interna de datos y mensajería
   datos:
+  # Red del gestor de claves: solo la comparte el servicio que cifra
+  secretos:
   # Red que simula Internet hacia los bancos externos
   bancos:
   # Red que simula los proveedores externos de mensajería

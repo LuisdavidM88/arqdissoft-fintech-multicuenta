@@ -14,6 +14,7 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | Carpeta | Contenido |
 |---|---|
 | [`infra/postgres`](infra/postgres) | Script que crea una base y un usuario por microservicio |
+| [`infra/vault`](infra/vault) | Gestor de claves: configuración de Vault, política de mínimo privilegio y rotación de la clave |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
@@ -23,15 +24,16 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio y probar el flujo completo |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar el flujo completo y probar las caídas de RabbitMQ y Vault |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
-## Capas de datos y mensajería
+## Capas de datos, claves y mensajería
 
 | Servicio | Imagen | Puerto | Uso |
 |---|---|---|---|
 | PostgreSQL | `postgres:17-alpine` | 5432 | Bases `fm_cuentas`, `fm_consentimiento`, `fm_alertas` y `fm_recomendaciones`, cada una con su propio usuario |
 | Redis | `redis:7.4-alpine` | 6379 | Caché del último saldo de cada cuenta y de los gastos por categoría (política `volatile-lru`) |
+| Vault | `hashicorp/vault:1.20` | sin publicar | Cifra los números de cuenta con el motor Transit; solo lo alcanza el servicio de cuentas, por la red `secretos` |
 | RabbitMQ | `rabbitmq:4.1-management-alpine` | 5672 y 15672 | Eventos entre servicios con publicación y suscripción |
 
 **Eventos en RabbitMQ**
@@ -65,14 +67,16 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 
 - **Adapter y Strategy.** Cada banco tiene su adaptador (`AdaptadorBancoA`, `AdaptadorBancoB`, `AdaptadorBancoC`) que implementa `AdaptadorBanco`; el `SelectorAdaptadorBanco` entrega el que corresponde a la cuenta. Agregar un banco es crear un adaptador más.
 - **Circuit Breaker por banco (Resilience4j).** Cada adaptador está envuelto por un decorador (`AdaptadorBancoResiliente`) con su propio circuito y un reintento. El circuito de un banco se abre con 50 % de fallas en las últimas 10 llamadas (mínimo 5), queda abierto 30 s y luego prueba 3 llamadas. Si cae el banco B, los bancos A y C siguen funcionando. Cada llamada tiene un límite de 3 s.
-- **Caché y respaldo.** El saldo se guarda 5 minutos en Redis (Cache-Aside) y mientras tanto no se consulta al banco. Si el banco no responde o su circuito está abierto, se muestra el último saldo guardado en PostgreSQL con `fuenteSaldo: CACHE`. Si Redis falla, el servicio sigue sin caché.
-- **Eventos.** Cada movimiento nuevo se publica como `MovimientoNuevo` en el exchange `fm.movimientos`, solo después de confirmarse la transacción. El evento incluye el promedio de gasto de los 30 días anteriores para que el detector pueda comparar sin consultar otra base, y un `idEvento` para que los consumidores no lo procesen dos veces. No lleva el número de cuenta.
+- **Caché y respaldo.** El saldo se guarda 5 minutos en Redis (Cache-Aside) y mientras tanto no se consulta al banco. Si el banco no responde, su circuito está abierto o Vault no está disponible, se muestra el último saldo guardado en PostgreSQL con `fuenteSaldo: CACHE`. Si Redis falla, el servicio sigue sin caché.
+- **Bandeja de salida (Transactional Outbox).** `MovimientoNuevo` y `DatosEliminados` se guardan en `evento_saliente` en la misma transacción que los datos. Un relevo los publica cada segundo, en orden, y los borra cuando RabbitMQ confirma que los recibió, para no conservar una copia de los movimientos. Si el broker cae, la sincronización sigue funcionando y los eventos salen cuando vuelve.
+- **Eventos.** Cada movimiento nuevo se publica como `MovimientoNuevo` en el exchange `fm.movimientos`. El evento incluye el promedio de gasto de los 30 días anteriores para que el detector pueda comparar sin consultar otra base, y un `idEvento` para que los consumidores no lo procesen dos veces. No lleva el número de cuenta.
 - **Errores homogéneos.** Los errores de los tres bancos se traducen a las mismas excepciones: banco no disponible (tiempo agotado, 5xx o circuito abierto), credenciales rechazadas, cuenta inexistente o respuesta inválida. La API responde con el esquema `Error` del contrato.
 - **Idempotencia.** Un movimiento se identifica por la pareja cuenta e identificador del banco, única en la base. Para el banco C, que no entrega identificadores, se calcula uno estable con un hash de la fila.
-- **LOPDP.** El número de cuenta se guarda cifrado con AES-256-GCM, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). Al desvincular una cuenta se eliminan sus movimientos y su saldo en caché. El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
+- **LOPDP.** El número de cuenta se guarda cifrado por Vault, se busca por una huella HMAC-SHA256 y solo se muestra enmascarado (`****6789`). Al desvincular una cuenta se eliminan sus movimientos y su saldo en caché. El lector XML del banco B bloquea DOCTYPE y entidades externas (XXE).
+- **Vault (motor Transit).** El servicio envía el número a Vault y recibe el valor cifrado con AES-256-GCM (`vault:v1:...`); las claves nunca salen de Vault ni están en el código o en variables de entorno. Se identifica con AppRole, recibe un token de una hora y su política solo le permite cifrar, descifrar y calcular la huella. La clave se puede rotar sin volver a cifrar lo guardado (`docker exec fm-vault sh /vault/arranque/rotar-clave.sh`). Si Vault no responde, los saldos salen de la caché o del último guardado, y vincular o sincronizar responde `503 SERVICIO_NO_DISPONIBLE`: nunca se guarda un número sin cifrar.
 - **Consentimiento.** El servicio guarda una copia local de los consentimientos que publica el servicio de consentimiento, así decide sin llamarlo en cada operación y sigue funcionando si ese servicio cae. Vincular una cuenta o consultar su saldo exige el alcance `SALDOS` vigente para el banco; sin él responde `422 SIN_CONSENTIMIENTO` y no llama al banco. Los movimientos solo se traen con el alcance `MOVIMIENTOS` (minimización). La fecha de vigencia se revisa también localmente, aunque todavía no llegue el evento de vencimiento.
 - **Revocación.** Al recibir `ConsentimientoRevocado` o `ConsentimientoVencido`, si ya no queda `SALDOS` vigente para ese banco se desvinculan sus cuentas y se borran sus movimientos y su saldo en caché; si solo se perdió `MOVIMIENTOS`, se borran los movimientos. Después publica `DatosEliminados` para que quede en la auditoría del titular. El consumidor es idempotente, acepta eventos fuera de orden (un estado terminado no se reabre) y, tras tres intentos fallidos, deja el mensaje en su cola `.dlq`.
-- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento`, `sincronizacion` y `autorizacion_banco`.
+- **Persistencia.** PostgreSQL (`fm_cuentas`) con esquema versionado en Flyway: `cuenta_vinculada`, `movimiento`, `sincronizacion`, `autorizacion_banco` y `evento_saliente`.
 
 | Endpoint | Uso |
 |---|---|
@@ -85,9 +89,7 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 
 El titular se identifica con la cabecera `X-Titular-Id`, que en el despliegue completo pone el API Gateway después de validar el token. El servicio no se expone directamente a Internet.
 
-Limitación conocida: si RabbitMQ no está disponible justo al confirmar una sincronización, el evento `MovimientoNuevo` (o `DatosEliminados`) se registra como error y se pierde. El servicio de consentimiento ya usa una bandeja de salida (*outbox*) para sus eventos; la misma mejora queda prevista aquí.
-
-**Pruebas:** 69 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4 y RabbitMQ 4.1 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
+**Pruebas:** 78 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4, RabbitMQ 4.1 y Vault 1.20 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-cuentas
@@ -211,10 +213,23 @@ Spring Boot 3.5 con Java 21, en el puerto 8086. Alimenta el tablero con los gast
 
 ## Prueba del flujo completo
 
-Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga cinco consentimientos (el banco B solo para recomendar ahorro), vincula y sincroniza las cuentas de los tres bancos, espera la alerta del débito de 1.850,00 USD con su push y su correo y comprueba que el banco B, sin permiso para detectar, no genera alertas, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
+Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga cinco consentimientos (el banco B solo para recomendar ahorro), vincula las cuentas de los tres bancos, comprueba en la base que sus números quedaron cifrados por Vault, las sincroniza, espera la alerta del débito de 1.850,00 USD con su push y su correo y comprueba que el banco B, sin permiso para detectar, no genera alertas, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
 
 ```
 .\herramientas\probar-flujo-completo.ps1
+```
+
+## Prueba de caídas
+
+`herramientas/probar-caidas.ps1` comprueba la disponibilidad apagando contenedores mientras la plataforma trabaja:
+
+| Caída | Qué debe pasar |
+|---|---|
+| RabbitMQ | La sincronización responde 202, sus 10 eventos esperan en `evento_saliente` y al volver se publican todos; la alerta de 1.850,00 USD llega igual |
+| Vault | Los saldos se siguen mostrando y vincular una cuenta responde 503; al volver se desbloquea solo y las claves siguen ahí |
+
+```
+.\herramientas\probar-caidas.ps1
 ```
 
 ## Ejecución
@@ -243,4 +258,4 @@ Caída simulada de un banco para probar el Circuit Breaker, y su restauración:
 
 Panel de RabbitMQ: http://localhost:15672 (usuario `fintech`, clave `fintech_dev`).
 
-Las credenciales son solo de desarrollo local. Para cambiarlas se copia `.env.example` como `.env`.
+Las credenciales son solo de desarrollo local. Para cambiarlas se copia `.env.example` como `.env`. También es solo local que la llave de desbloqueo de Vault quede en su volumen (`vault-datos`): en la nube la guarda el servicio de claves del proveedor (*auto-unseal*) y la conexión va con TLS.
