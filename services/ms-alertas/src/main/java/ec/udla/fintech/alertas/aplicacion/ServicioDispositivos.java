@@ -28,6 +28,8 @@ public class ServicioDispositivos {
         if (tokenPush == null || tokenPush.isBlank() || tokenPush.length() > 200) {
             throw new IllegalArgumentException("tokenPush es obligatorio (máximo 200 caracteres)");
         }
+        // El teléfono avisa solo a quien lo usa ahora: si antes lo registró otra persona, deja de recibir ahí sus alertas
+        dispositivos.deleteByTokenPushAndTitularIdNot(tokenPush.trim(), titularId);
         if (dispositivos.existsByTitularIdAndTokenPush(titularId, tokenPush.trim())) {
             throw new ConflictoException("DISPOSITIVO_YA_REGISTRADO", "Ese dispositivo ya está registrado.");
         }
