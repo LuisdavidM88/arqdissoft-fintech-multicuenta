@@ -60,6 +60,7 @@ function UnaAlerta({ alerta, nombre }: { alerta: Alerta; nombre: string }) {
     onSuccess: () => mensaje && avisar(mensaje),
     onError: (e) => avisar(mensajeDe(e), 'error'),
   });
+  const esMio = () => enviar({ leida: true, reconocida: true }, 'Listo, no volveremos a marcar ese comercio como nuevo.');
   return (
     <Hoja>
       <View style={estilos.cabeza}>
@@ -72,15 +73,22 @@ function UnaAlerta({ alerta, nombre }: { alerta: Alerta; nombre: string }) {
         {!alerta.leida && <Texto chico fuerte style={estilos.nueva}>Nueva</Texto>}
       </View>
       <View>{senales(alerta.motivo).map((s, i) => <Texto key={s} suave={i > 0}>{s}</Texto>)}</View>
-      {alerta.reconocida ? <Texto fuerte style={estilos.bien}>Confirmaste que es tuyo</Texto> : (
-        <Acciones>
-          <Boton ocupado={cambiar.isPending} onPress={() => enviar({ leida: true, reconocida: true }, 'Listo, no volveremos a marcar ese comercio como nuevo.')}>Es mío</Boton>
-          <Boton clase="claro" onPress={() => { setNoEsMio(true); if (!alerta.leida) enviar({ leida: true }); }}>No lo reconozco</Boton>
-        </Acciones>
+      {alerta.reconocida && <Texto fuerte style={estilos.bien}>Confirmaste que es tuyo</Texto>}
+      {!alerta.reconocida && !noEsMio && (
+        <>
+          {/* El servicio guarda si la alerta se leyó y si se reconoció: leída y sin reconocer es todo lo que se puede afirmar */}
+          {alerta.leida && <Texto fuerte>La viste, pero no confirmaste que sea tuyo</Texto>}
+          <Acciones>
+            <Boton ocupado={cambiar.isPending} onPress={esMio}>Es mío</Boton>
+            <Boton clase="claro" onPress={() => { setNoEsMio(true); if (!alerta.leida) enviar({ leida: true }); }}>No lo reconozco</Boton>
+          </Acciones>
+        </>
       )}
-      {noEsMio && !alerta.reconocida && (
+      {!alerta.reconocida && noEsMio && (
         <View accessibilityLiveRegion="polite" style={estilos.consejo}>
+          <Texto fuerte style={estilos.noEsMio}>Marcaste que no lo reconoces</Texto>
           <Texto>Llama ahora a tu banco con el número que aparece en tu tarjeta y pide bloquear la cuenta. Desde aquí solo se consultan tus datos: no se pueden hacer ni detener pagos.</Texto>
+          <Enlace ocupado={cambiar.isPending} onPress={esMio}>Me equivoqué, sí es mío</Enlace>
         </View>
       )}
     </Hoja>
@@ -119,7 +127,7 @@ function UnaRegla({ regla }: { regla: Regla }) {
         <Texto fuerte>{describirRegla(regla)}</Texto>
         <Texto chico suave>Por {canalesDe(regla)}</Texto>
       </View>
-      <Switch accessibilityLabel={describirRegla(regla)} value={activa} disabled={guardar.isPending} trackColor={{ true: COLOR.accion }}
+      <Switch accessibilityLabel={describirRegla(regla)} value={activa} disabled={guardar.isPending} trackColor={{ true: COLOR.accion }} style={estilos.interruptor}
         onValueChange={(si) => guardar.mutate({ id: regla.id, regla: aCuerpo(regla, si) }, { onError: alFallar })} />
       <Enlace etiqueta={`Borrar la regla: ${describirRegla(regla)}`} ocupado={borrar.isPending}
         onPress={() => borrar.mutate(regla.id, { onSuccess: () => avisar('Regla borrada.'), onError: alFallar })}>Borrar</Enlace>
@@ -135,6 +143,9 @@ const estilos = StyleSheet.create({
   donde: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14 },
   nueva: { color: COLOR.accion },
   bien: { color: COLOR.bien },
-  consejo: { backgroundColor: COLOR.consejo, padding: 14 },
+  consejo: { backgroundColor: COLOR.consejo, padding: 14, gap: 6 },
+  noEsMio: { color: COLOR.peligro },
+  // En iOS el interruptor se pega arriba de su fila si no se le indica otra cosa
+  interruptor: { alignSelf: 'center' },
   regla: { flexDirection: 'row', alignItems: 'center', gap: 12, borderTopWidth: 1, borderTopColor: COLOR.renglon, paddingTop: 10 },
 });

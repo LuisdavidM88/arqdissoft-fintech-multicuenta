@@ -1,11 +1,12 @@
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import {
   useAlertas, useCuentas, useDatosTitular, useGastos, useRecomendaciones, useRectificar, useResponderRecomendacion,
   useSincronizar, useUltimosMovimientos,
 } from '../../api/consultas';
-import type { Cuenta } from '../../api/tipos';
+import type { Cuenta, Recomendacion } from '../../api/tipos';
 import { mensajeDe, useAvisar } from '../../componentes/avisos';
 import { Acciones, Banco, Boton, Enlace, Hoja, Texto, Titulo } from '../../componentes/basicos';
 import { Consulta } from '../../componentes/Consulta';
@@ -14,7 +15,7 @@ import { Pantalla } from '../../componentes/Pantalla';
 import { porRevisar, Renglon } from '../../componentes/Renglon';
 import { useTitular } from '../../sesion/ProveedorSesion';
 import { COLOR, LETRA } from '../../tema';
-import { dolares, fechaYHora, hoy, mesLargo, nombreCuenta, resumen, terminadaEn } from '../../textos';
+import { conSigno, dolares, fechaYHora, hoy, mesLargo, NOMBRE_BANCO, nombreCuenta, resumen, terminadaEn } from '../../textos';
 
 export default function Libreta() {
   const cuentas = useCuentas();
@@ -58,6 +59,7 @@ function Saldo({ total, cuentas }: { total: number; cuentas: Cuenta[] }) {
     <View style={estilos.saldo}>
       <Texto style={estilos.saldoTexto}>Tienes en total</Texto>
       <Texto style={estilos.total}>{dolares(total)}</Texto>
+      <SinRevisar />
       <Hoja style={estilos.cuentas}>
         {cuentas.map((c) => (
           <View key={c.id} style={estilos.cuenta}>
@@ -74,6 +76,28 @@ function Saldo({ total, cuentas }: { total: number; cuentas: Cuenta[] }) {
         </Boton>
       </Hoja>
     </View>
+  );
+}
+
+/** Lo urgente va junto al total: sin esto, un movimiento inusual solo se notaría en el número de la pestaña Alertas. */
+function SinRevisar() {
+  const router = useRouter();
+  const nuevas = useAlertas().data?.filter((a) => !a.leida) ?? [];
+  if (nuevas.length === 0) {
+    return null;
+  }
+  const [ultima] = nuevas;
+  const cuantas = nuevas.length === 1 ? 'Tienes 1 movimiento por revisar' : `Tienes ${nuevas.length} movimientos por revisar`;
+  const cual = `${ultima.comercio ? `${ultima.comercio}, ` : ''}${dolares(ultima.importe.monto)} en el ${NOMBRE_BANCO[ultima.bancoId]}`;
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${cuantas}. ${cual}. Revisar`} onPress={() => router.navigate('/alertas')}
+      style={({ pressed }) => [estilos.sinRevisar, pressed && estilos.tenue]}>
+      <View style={estilos.crece}>
+        <Texto fuerte>{cuantas}</Texto>
+        <Texto chico>{nuevas.length > 1 ? `El último: ${cual}` : cual}</Texto>
+      </View>
+      <Texto fuerte style={estilos.revisar}>Revisar</Texto>
+    </Pressable>
   );
 }
 
@@ -96,33 +120,54 @@ function Ultimos() {
 
 function Ahorro() {
   const recomendaciones = useRecomendaciones();
-  const responder = useResponderRecomendacion();
-  const avisar = useAvisar();
-  const contestar = (id: string, estado: 'ACEPTADA' | 'DESCARTADA') => responder.mutate({ id, estado }, {
-    onSuccess: () => avisar(estado === 'ACEPTADA' ? 'Guardada entre las que vas a hacer.' : 'Descartada.'),
-    onError: (e) => avisar(mensajeDe(e), 'error'),
-  });
   return (
     <Hoja>
       <Titulo>Dónde puedes ahorrar</Titulo>
       <Consulta consulta={recomendaciones} que="las recomendaciones">
         {(lista) => lista.length === 0
           ? <Texto suave>Todavía no hay recomendaciones. Aparecen cuando un banco autorizado para esto tiene movimientos.</Texto>
-          : lista.map((r) => (
-            <View key={r.id} style={estilos.recomendacion}>
-              <Titulo nivel={3}>{r.titulo}</Titulo>
-              <Texto><Texto fuerte>{dolares(r.ahorroEstimadoMensual.monto)}</Texto> al mes</Texto>
-              <Texto suave>{r.descripcion}</Texto>
-              {r.estado === 'ACEPTADA' ? <Texto fuerte style={estilos.bien}>La vas a hacer</Texto> : (
-                <Acciones>
-                  <Boton clase="claro" ocupado={responder.isPending} etiqueta={`La voy a hacer: ${r.titulo}`} onPress={() => contestar(r.id, 'ACEPTADA')}>La voy a hacer</Boton>
-                  <Enlace ocupado={responder.isPending} etiqueta={`Descartar: ${r.titulo}`} onPress={() => contestar(r.id, 'DESCARTADA')}>Descartar</Enlace>
-                </Acciones>
-              )}
-            </View>
-          ))}
+          : <View>{lista.map((r) => <UnaRecomendacion key={r.id} recomendacion={r} />)}</View>}
       </Consulta>
     </Hoja>
+  );
+}
+
+/** Plegada muestra qué hacer y cuánto se ahorra; al tocarla se abre la explicación con las respuestas. */
+function UnaRecomendacion({ recomendacion: r }: { recomendacion: Recomendacion }) {
+  const [abierta, setAbierta] = useState(false);
+  const responder = useResponderRecomendacion();
+  const avisar = useAvisar();
+  const titulo = conSigno(r.titulo);
+  const ahorro = dolares(r.ahorroEstimadoMensual.monto);
+  const contestar = (estado: 'ACEPTADA' | 'DESCARTADA') => responder.mutate({ id: r.id, estado }, {
+    onSuccess: () => avisar(estado === 'ACEPTADA' ? 'Guardada entre las que vas a hacer.' : 'Descartada.'),
+    onError: (e) => avisar(mensajeDe(e), 'error'),
+  });
+  return (
+    <View style={estilos.recomendacion}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${titulo}. Ahorras ${ahorro} al mes${r.estado === 'ACEPTADA' ? '. La vas a hacer' : ''}`} accessibilityState={{ expanded: abierta }}
+        onPress={() => setAbierta(!abierta)} style={({ pressed }) => [estilos.plegada, pressed && estilos.tenue]}>
+        <View style={estilos.crece}>
+          <Titulo nivel={3}>{titulo}</Titulo>
+          <View style={estilos.ahorro}>
+            <Texto>Ahorras <Texto fuerte>{ahorro}</Texto> al mes</Texto>
+            {r.estado === 'ACEPTADA' && <Texto fuerte style={estilos.bien}>La vas a hacer</Texto>}
+          </View>
+        </View>
+        <MaterialCommunityIcons name={abierta ? 'chevron-up' : 'chevron-down'} size={26} color={COLOR.accion} />
+      </Pressable>
+      {abierta && (
+        <View style={estilos.explicacion}>
+          <Texto suave>{conSigno(r.descripcion)}</Texto>
+          {r.estado !== 'ACEPTADA' && (
+            <Acciones>
+              <Boton clase="claro" ocupado={responder.isPending} etiqueta={`La voy a hacer: ${titulo}`} onPress={() => contestar('ACEPTADA')}>La voy a hacer</Boton>
+              <Enlace ocupado={responder.isPending} etiqueta={`Descartar: ${titulo}`} onPress={() => contestar('DESCARTADA')}>Descartar</Enlace>
+            </Acciones>
+          )}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -174,7 +219,13 @@ const estilos = StyleSheet.create({
   crece: { flex: 1, gap: 2 },
   viejo: { color: COLOR.peligro },
   cifra: { fontVariant: ['tabular-nums'] },
-  recomendacion: { gap: 6, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLOR.renglon },
+  sinRevisar: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60, marginBottom: 12, paddingVertical: 10, paddingHorizontal: 18, borderRadius: 3, backgroundColor: COLOR.resaltador },
+  revisar: { textDecorationLine: 'underline' },
+  tenue: { opacity: 0.6 },
+  recomendacion: { borderTopWidth: 1, borderTopColor: COLOR.renglon },
+  plegada: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  ahorro: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
+  explicacion: { gap: 10, paddingBottom: 14 },
   bien: { color: COLOR.bien },
   franja: { backgroundColor: COLOR.consejo },
 });
