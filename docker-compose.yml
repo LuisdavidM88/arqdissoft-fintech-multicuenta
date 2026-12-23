@@ -352,6 +352,8 @@ services:
     container_name: fm-api-gateway
     restart: unless-stopped
     environment:
+      # Mide cuántas peticiones de cada ruta terminan antes de cada tiempo; con eso se calcula el percentil 95
+      MANAGEMENT_METRICS_DISTRIBUTION_SLO_SPRING_CLOUD_GATEWAY_REQUESTS: 50ms,100ms,200ms,300ms,500ms,1s,2s,5s,10s
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_dev}
       IDENTIDAD_URL: http://keycloak:8080
@@ -406,14 +408,87 @@ services:
       - expo-sesion:/home/node/.expo
     networks: [publica]
 
+  # Monitoreo: Prometheus lee las métricas de los servicios, Alertmanager avisa por correo y Grafana muestra el tablero.
+  # Sus puertos solo responden en este equipo
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: fm-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./infra/monitoreo/prometheus:/etc/prometheus:ro
+      - prometheus-datos:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [aplicacion, datos, monitoreo]
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    container_name: fm-alertmanager
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./infra/monitoreo/alertmanager:/etc/alertmanager:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9093/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [monitoreo, externos]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    container_name: fm-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_CLAVE:-grafana_dev}
+      # El tablero se ve sin iniciar sesión, solo para lectura y solo desde este equipo
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: light
+      GF_USERS_DEFAULT_LANGUAGE: es-ES
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/tableros/plataforma.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - ./infra/monitoreo/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoreo/grafana/tableros:/var/lib/grafana/tableros:ro
+    depends_on: [prometheus]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:3000/api/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [monitoreo]
+
 volumes:
   postgres-datos:
+  prometheus-datos:
   rabbitmq-datos:
   vault-datos:
   # Cuenta de Expo de quien abre la aplicación en un iPhone; nunca pasa por el repositorio
   expo-sesion:
 
 networks:
+  # Red del monitoreo
+  monitoreo:
   # Red de la aplicación web: no llega a ningún servicio interno
   publica:
   # Red del gateway con los microservicios, el servicio de identidad y Redis
