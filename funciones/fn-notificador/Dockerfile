@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Imagen del función notificadora en dos etapas: se compila con Maven y se ejecuta solo con el JRE.
+# Imagen de la función notificadora en dos etapas: se compila con Maven y se ejecuta solo con el JRE.
 
 FROM maven:3.9-eclipse-temurin-21 AS construccion
 WORKDIR /fuente
