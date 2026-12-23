@@ -1,0 +1,85 @@
+/* Los mismos colores y letras de aplicaciones/web/src/estilos/base.css y aplicaciones/movil/src/tema.ts */
+@font-face { font-family: 'Zilla Slab'; font-weight: 600; font-display: swap; src: url('../letras/zilla-slab-600.woff2') format('woff2'); }
+@font-face { font-family: 'Atkinson Hyperlegible Next'; font-weight: 200 800; font-display: swap; src: url('../letras/atkinson-hyperlegible-next.woff2') format('woff2'); }
+
+:root {
+  --tinta: #10282b; --tinta-suave: #4c6467; --renglon: #d5dfdd; --borde: #7d9396; --lomo: #10363f; --accion: #12505c;
+  --accion-fuerte: #0b3a43; --resaltador: #ffe45c; --peligro: #a3271c; --peligro-fondo: #fbecea; --bien: #1c6b45;
+  --titulos: 'Zilla Slab', Rockwell, Georgia, serif;
+  --letra: 'Atkinson Hyperlegible Next', Verdana, sans-serif;
+  --pf-v5-global--FontFamily--text: var(--letra);
+  --pf-v5-global--FontFamily--heading: var(--titulos);
+  --pf-v5-global--Color--100: var(--tinta);
+  --pf-v5-global--Color--200: var(--tinta-suave);
+  --pf-v5-global--link--Color: var(--accion);
+  --pf-v5-global--link--Color--hover: var(--accion-fuerte);
+  --pf-v5-global--primary-color--100: var(--accion);
+  --pf-v5-global--primary-color--200: var(--accion-fuerte);
+  --pf-v5-global--danger-color--100: var(--peligro);
+  --pf-v5-global--FontSize--sm: 0.9375rem;
+}
+
+.login-pf body { min-height: 100vh; background: var(--lomo); color: var(--tinta); font-family: var(--letra); }
+.pf-v5-c-login { min-height: 100vh; padding: clamp(1.5rem, 7vh, 5rem) 1rem 2rem; background: none; }
+.pf-v5-c-login__container { display: block; max-width: 26rem; margin: 0 auto; padding: 0; }
+
+/* Marca: la libreta abierta con un renglón resaltado */
+.pf-v5-c-login__header { margin: 0 0 1.25rem; padding: 0; }
+#kc-header-wrapper {
+  display: flex; align-items: center; gap: 0.65rem; margin: 0; color: #fff !important; font: 600 1.5rem/1.2 var(--titulos);
+  letter-spacing: 0; text-align: start; text-transform: none;
+}
+#kc-header-wrapper::before {
+  content: ''; flex: none; width: 1.9rem; height: 1.65rem;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 24'%3E%3Cpath d='M2 2h11v20H2zM15 2h11v20H15z' fill='%23fff'/%3E%3Cpath d='M5 8h5M5 12h5M18 8h5M18 16h5' stroke='%2310363f' stroke-width='1.6'/%3E%3Cpath d='M17 12h7' stroke='%23ffe45c' stroke-width='4'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* Hoja */
+.pf-v5-c-login__main { margin: 0; border-radius: 3px; box-shadow: none; }
+div.pf-v5-c-login__main-header { display: block; padding: 1.75rem 1.5rem 1.25rem; border-top: 0; }
+.pf-v5-c-login__main-body { padding: 0 1.5rem 0.5rem; }
+.pf-v5-c-title.pf-m-3xl { font: 600 1.75rem/1.2 var(--titulos); }
+.pf-v5-c-login__main-footer { padding: 0; }
+#kc-info { margin-top: 1.5rem; padding: 1.1rem 0; border-top: 1px solid var(--renglon); background: none; text-align: start; }
+.pf-v5-c-login__main-footer-band { padding-inline: 0; background: none; text-align: start; }
+.pf-v5-c-form { gap: 1.1rem; }
+.subtitle { margin-bottom: 1rem; color: var(--tinta-suave); }
+
+a, .pf-v5-c-login a:not(.pf-v5-c-button) { color: var(--accion); text-decoration: underline; text-underline-offset: 0.18em; }
+a:hover { color: var(--accion-fuerte); }
+.pf-v5-c-form__helper-text a, #kc-info a, #kc-form-options a { display: inline-block; padding-block: 0.4rem; }
+
+/* Campos */
+.pf-v5-c-form__label { font-size: 1rem; }
+.pf-v5-c-form-control { min-height: 3rem; border: 1px solid var(--borde); border-radius: 4px; background: #fff; }
+.pf-v5-c-form-control::before, .pf-v5-c-form-control::after { display: none; }
+.pf-v5-c-form-control > input { min-height: 2.875rem; padding-inline: 0.75rem; border-radius: 3px; color: var(--tinta); font-size: 1.0625rem; outline: 0; }
+/* En el registro, Keycloak pone la misma clase al contenedor y al campo */
+.pf-v5-c-form-control > input.pf-v5-c-form-control { border: 0; }
+.pf-v5-c-form-control:focus-within { border-color: var(--accion); box-shadow: 0 0 0 2px var(--accion); }
+.pf-v5-c-form-control__utilities { align-items: center; padding-block: 0; }
+.pf-v5-c-form-control.pf-m-error { border-color: var(--peligro); }
+.pf-v5-c-form-control.pf-m-error:focus-within { box-shadow: 0 0 0 2px var(--peligro); }
+.pf-v5-c-input-group { gap: 0.5rem; }
+.pf-v5-c-button.pf-m-control { min-width: 3rem; min-height: 3rem; border: 1px solid var(--borde); border-radius: 4px; background: #fff; color: var(--accion); }
+.pf-v5-c-button.pf-m-control::before, .pf-v5-c-button.pf-m-control::after { display: none; }
+.kc-feedback-text { color: var(--peligro); font-size: 0.9375rem; }
+
+/* Botones */
+.pf-v5-c-form__actions { display: grid; gap: 0.75rem; margin: 0; }
+.pf-v5-c-form__actions > * { margin: 0; }
+.pf-v5-c-button.pf-m-primary, .pf-v5-c-button.pf-m-secondary { min-height: 3rem; border: 1px solid var(--accion); border-radius: 4px; font-size: 1rem; font-weight: 700; text-decoration: none; }
+.pf-v5-c-button.pf-m-primary { background: var(--accion); color: #fff; }
+.pf-v5-c-button.pf-m-primary:hover { border-color: var(--accion-fuerte); background: var(--accion-fuerte); }
+.pf-v5-c-button.pf-m-secondary { display: flex; align-items: center; justify-content: center; background: none; color: var(--accion); }
+.pf-v5-c-button.pf-m-secondary:hover { background: #e3edec; }
+.pf-v5-c-button::after { border: 0 !important; }
+.pf-v5-c-button:focus-visible, a:focus-visible { outline: 3px solid var(--accion); outline-offset: 2px; }
+
+/* Mensajes */
+.pf-v5-c-alert { display: block; margin-bottom: 1.25rem; padding: 0.875rem; border: 0; border-left: 4px solid var(--accion); background: #dbe8e7; }
+.pf-v5-c-alert .pf-v5-c-alert__icon { display: none; }
+.pf-v5-c-alert .pf-v5-c-alert__title { color: var(--tinta); font-size: 1rem; font-weight: 400; }
+.pf-v5-c-alert.pf-m-danger { border-left-color: var(--peligro); background: var(--peligro-fondo); }
+.pf-v5-c-alert.pf-m-success { border-left-color: var(--bien); }
+.pf-v5-c-alert.pf-m-warning { border-left-color: #c9a800; background: #fff8d6; }
