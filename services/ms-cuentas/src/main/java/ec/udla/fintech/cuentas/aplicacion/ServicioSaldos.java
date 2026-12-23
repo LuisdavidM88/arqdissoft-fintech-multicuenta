@@ -8,6 +8,7 @@ import ec.udla.fintech.cuentas.dominio.SaldoBancario;
 import ec.udla.fintech.cuentas.integracion.SelectorAdaptadorBanco;
 import ec.udla.fintech.cuentas.persistencia.CuentaVinculada;
 import ec.udla.fintech.cuentas.persistencia.CuentaVinculadaRepositorio;
+import ec.udla.fintech.cuentas.seguridad.GestorClavesNoDisponibleException;
 import ec.udla.fintech.cuentas.seguridad.ProtectorNumeroCuenta;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,7 +23,7 @@ import java.util.Optional;
  * <ol>
  *   <li>Redis, si el saldo tiene menos de 5 minutos (Cache-Aside): no se llama al banco.</li>
  *   <li>El banco, a través de su adaptador protegido por el Circuit Breaker.</li>
- *   <li>Respaldo: si el banco no responde o su circuito está abierto, el último saldo guardado en
+ *   <li>Respaldo: si el banco no responde, su circuito está abierto o Vault no está disponible, el último saldo guardado en
  *       PostgreSQL, marcado como CACHE y no reciente.</li>
  * </ol>
  * Antes de todo se revisa que el consentimiento con alcance SALDOS siga vigente.
@@ -70,7 +71,7 @@ public class ServicioSaldos {
             cache.guardar(cuenta.getId(), saldo.disponible(), ahora);
             cuentas.actualizarSaldo(cuenta.getId(), saldo.disponible().monto(), saldo.disponible().moneda(), ahora);
             return new SaldoConsultado(saldo.disponible(), FuenteSaldo.BANCO, true, ahora, "BANCO");
-        } catch (IntegracionBancariaException e) {
+        } catch (IntegracionBancariaException | GestorClavesNoDisponibleException e) {
             Dinero ultimo = cuenta.ultimoSaldo();
             if (ultimo == null) {
                 throw e;

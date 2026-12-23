@@ -6,7 +6,7 @@ import ec.udla.fintech.cuentas.dominio.MovimientoBancario;
 import ec.udla.fintech.cuentas.dominio.SaldoBancario;
 import ec.udla.fintech.cuentas.dominio.TipoMovimiento;
 import ec.udla.fintech.cuentas.eventos.EventoMovimientoNuevo;
-import ec.udla.fintech.cuentas.eventos.MovimientosRegistrados;
+import ec.udla.fintech.cuentas.eventos.BandejaSalida;
 import ec.udla.fintech.cuentas.integracion.AdaptadorBanco;
 import ec.udla.fintech.cuentas.integracion.SelectorAdaptadorBanco;
 import ec.udla.fintech.cuentas.persistencia.CuentaVinculada;
@@ -15,7 +15,6 @@ import ec.udla.fintech.cuentas.persistencia.EstadoCuenta;
 import ec.udla.fintech.cuentas.persistencia.MovimientoRegistrado;
 import ec.udla.fintech.cuentas.persistencia.MovimientoRegistradoRepositorio;
 import ec.udla.fintech.cuentas.seguridad.ProtectorNumeroCuenta;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,19 +43,19 @@ public class ServicioCuentas {
     private final SelectorAdaptadorBanco selector;
     private final ProtectorNumeroCuenta protector;
     private final CacheSaldos cache;
-    private final ApplicationEventPublisher eventos;
+    private final BandejaSalida bandeja;
     private final ControlConsentimientos consentimientos;
     private final Clock reloj;
 
     public ServicioCuentas(CuentaVinculadaRepositorio cuentas, MovimientoRegistradoRepositorio movimientos,
                            SelectorAdaptadorBanco selector, ProtectorNumeroCuenta protector, CacheSaldos cache,
-                           ApplicationEventPublisher eventos, ControlConsentimientos consentimientos, Clock reloj) {
+                           BandejaSalida bandeja, ControlConsentimientos consentimientos, Clock reloj) {
         this.cuentas = cuentas;
         this.movimientos = movimientos;
         this.selector = selector;
         this.protector = protector;
         this.cache = cache;
-        this.eventos = eventos;
+        this.bandeja = bandeja;
         this.consentimientos = consentimientos;
         this.reloj = reloj;
     }
@@ -109,8 +108,8 @@ public class ServicioCuentas {
 
     /**
      * Trae saldo y movimientos del banco, guarda solo los movimientos que no estaban (idempotente),
-     * actualiza el último saldo y emite un evento MovimientoNuevo por cada movimiento nuevo, que se publica
-     * en RabbitMQ cuando la transacción se confirma. Si el banco falla no se guarda ni se publica nada.
+     * actualiza el último saldo y deja en la bandeja de salida un evento MovimientoNuevo por cada movimiento
+     * nuevo, en la misma transacción; el relevo lo publica en RabbitMQ. Si el banco falla no se guarda ni se publica nada.
      * Respeta el consentimiento: sin SALDOS no se consulta el banco y sin MOVIMIENTOS solo se trae el saldo.
      */
     @Transactional
@@ -146,7 +145,7 @@ public class ServicioCuentas {
         cache.guardar(cuentaId, saldo.disponible(), ahora);
 
         if (!nuevos.isEmpty()) {
-            eventos.publishEvent(new MovimientosRegistrados(crearEventos(cuenta, nuevos, ahora)));
+            crearEventos(cuenta, nuevos, ahora).forEach(bandeja::guardar);
         }
         return new ResultadoSincronizacion(cuentaId, cuenta.getBancoId(), saldo.disponible(), recibidos.size(), nuevos);
     }

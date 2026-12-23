@@ -1,12 +1,12 @@
 package ec.udla.fintech.cuentas.aplicacion;
 
+import ec.udla.fintech.cuentas.eventos.BandejaSalida;
 import ec.udla.fintech.cuentas.eventos.EventoConsentimiento;
 import ec.udla.fintech.cuentas.eventos.EventoDatosEliminados;
 import ec.udla.fintech.cuentas.persistencia.AutorizacionBanco;
 import ec.udla.fintech.cuentas.persistencia.AutorizacionBancoRepositorio;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -34,15 +34,15 @@ public class ServicioAutorizaciones {
     private final AutorizacionBancoRepositorio autorizaciones;
     private final ControlConsentimientos control;
     private final ServicioCuentas servicioCuentas;
-    private final ApplicationEventPublisher eventos;
+    private final BandejaSalida bandeja;
     private final Clock reloj;
 
     public ServicioAutorizaciones(AutorizacionBancoRepositorio autorizaciones, ControlConsentimientos control,
-                                  ServicioCuentas servicioCuentas, ApplicationEventPublisher eventos, Clock reloj) {
+                                  ServicioCuentas servicioCuentas, BandejaSalida bandeja, Clock reloj) {
         this.autorizaciones = autorizaciones;
         this.control = control;
         this.servicioCuentas = servicioCuentas;
-        this.eventos = eventos;
+        this.bandeja = bandeja;
         this.reloj = reloj;
     }
 
@@ -85,7 +85,7 @@ public class ServicioAutorizaciones {
                 evento.consentimientoId(), estadoFinal, eliminado.cuentas(), eliminado.movimientos(), evento.bancoId());
         // Identificador derivado del evento recibido: si se reprocesa, el servicio de consentimiento lo descarta
         UUID idEvento = UUID.nameUUIDFromBytes(("datos-eliminados:" + evento.idEvento()).getBytes(StandardCharsets.UTF_8));
-        eventos.publishEvent(new EventoDatosEliminados(idEvento, EventoDatosEliminados.TIPO, 1, ahora,
+        bandeja.guardar(new EventoDatosEliminados(idEvento, EventoDatosEliminados.TIPO, 1, ahora,
                 evento.titularId(), evento.bancoId(), evento.consentimientoId(), eliminado.cuentas(),
                 eliminado.movimientos(), soloMovimientos));
     }
