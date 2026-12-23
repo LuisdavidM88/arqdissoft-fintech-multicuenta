@@ -86,7 +86,7 @@ public abstract class PruebaIntegracionBase {
         Queue cola = new Queue(COLA_ALERTAS, false);
         admin.declareQueue(cola);
         admin.declareBinding(BindingBuilder.bind(cola).to(exchange).with("alerta.creada"));
-        Esperar.hasta(Duration.ofSeconds(10), () -> eventosSalientes.countByPublicadoEnIsNull() == 0);
+        Esperar.hasta(Duration.ofSeconds(10), () -> eventosSalientes.count() == 0);
         admin.purgeQueue(COLA_ALERTAS, false);
     }
 
