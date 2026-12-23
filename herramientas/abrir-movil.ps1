@@ -22,6 +22,11 @@ function EntrarExpo {
     }
 }
 
+function ActualizarRealm {
+    $ErrorActionPreference = 'Continue'
+    docker exec fm-keycloak bash /opt/keycloak/data/import/actualizar-realm.sh 2>&1 | ForEach-Object { "$_" } | Out-Host
+}
+
 if ($Cerrar) {
     Remove-Item Env:URL_PUBLICA, Env:IP_COMPUTADORA -ErrorAction SilentlyContinue
     Compose --profile movil stop movil
@@ -51,6 +56,12 @@ $reto = [Convert]::ToBase64String([Security.Cryptography.SHA256]::Create().Compu
 $autorizar = "$emisor/protocol/openid-connect/auth?client_id=movil-fintech&response_type=code&scope=openid&code_challenge=$reto&code_challenge_method=S256&redirect_uri="
 $propia = Llamar GET ($autorizar + [Uri]::EscapeDataString("exp://${Ip}:8088/--/sesion"))
 $ajena = Llamar GET ($autorizar + [Uri]::EscapeDataString('https://otro-sitio.com/sesion'))
+# Un realm creado antes del tema se actualiza aquí; Keycloak solo importa su archivo la primera vez
+if ($propia.Estado -eq 200 -and $propia.Texto -notmatch 'css/multicuenta\.css') {
+    ActualizarRealm
+    $propia = Llamar GET ($autorizar + [Uri]::EscapeDataString("exp://${Ip}:8088/--/sesion"))
+}
+Verificar 'Inicio de sesión con el aspecto de Multicuenta' ($propia.Texto -match 'css/multicuenta\.css') 'tema de Keycloak'
 Verificar 'Keycloak solo vuelve a la aplicación móvil' ($propia.Estado -eq 200 -and $ajena.Estado -eq 400) "aplicación HTTP $($propia.Estado), otro sitio HTTP $($ajena.Estado)"
 
 Verificar 'Salud de fm-movil' (EsperarHasta { Sano 'fm-movil' }) 'servidor de Expo'
