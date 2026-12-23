@@ -10,4 +10,6 @@ public interface DispositivoRepositorio extends JpaRepository<Dispositivo, UUID>
     List<Dispositivo> findByTitularIdOrderByRegistradoEn(UUID titularId);
 
     boolean existsByTitularIdAndTokenPush(UUID titularId, String tokenPush);
+
+    void deleteByTokenPushAndTitularIdNot(String tokenPush, UUID titularId);
 }
