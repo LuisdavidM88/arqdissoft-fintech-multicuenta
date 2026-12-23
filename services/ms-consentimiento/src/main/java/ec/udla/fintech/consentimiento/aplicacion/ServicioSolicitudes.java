@@ -3,6 +3,8 @@ package ec.udla.fintech.consentimiento.aplicacion;
 import ec.udla.fintech.consentimiento.dominio.AccionAuditoria;
 import ec.udla.fintech.consentimiento.dominio.EstadoSolicitud;
 import ec.udla.fintech.consentimiento.dominio.TipoSolicitud;
+import ec.udla.fintech.consentimiento.persistencia.CuentaAccesoPorBorrar;
+import ec.udla.fintech.consentimiento.persistencia.CuentaAccesoPorBorrarRepositorio;
 import ec.udla.fintech.consentimiento.persistencia.LlaveIdempotencia;
 import ec.udla.fintech.consentimiento.persistencia.LlaveIdempotenciaRepositorio;
 import ec.udla.fintech.consentimiento.persistencia.PerfilTitularRepositorio;
@@ -26,16 +28,19 @@ public class ServicioSolicitudes {
 
     private final SolicitudRepositorio solicitudes;
     private final PerfilTitularRepositorio perfiles;
+    private final CuentaAccesoPorBorrarRepositorio cuentasAcceso;
     private final LlaveIdempotenciaRepositorio llaves;
     private final ServicioConsentimientos consentimientos;
     private final ServicioAuditoria auditoria;
     private final Clock reloj;
 
     public ServicioSolicitudes(SolicitudRepositorio solicitudes, PerfilTitularRepositorio perfiles,
+                               CuentaAccesoPorBorrarRepositorio cuentasAcceso,
                                LlaveIdempotenciaRepositorio llaves, ServicioConsentimientos consentimientos,
                                ServicioAuditoria auditoria, Clock reloj) {
         this.solicitudes = solicitudes;
         this.perfiles = perfiles;
+        this.cuentasAcceso = cuentasAcceso;
         this.llaves = llaves;
         this.consentimientos = consentimientos;
         this.auditoria = auditoria;
@@ -79,7 +84,8 @@ public class ServicioSolicitudes {
 
     /**
      * Atiende una solicitud. Una eliminación ATENDIDA revoca todos los consentimientos vigentes del titular
-     * (el servicio de cuentas borra sus cuentas y movimientos) y elimina sus datos de contacto.
+     * (el servicio de cuentas borra sus cuentas y movimientos), elimina sus datos de contacto y deja
+     * pedido el borrado de su usuario en Keycloak.
      */
     @Transactional
     public Solicitud atender(Usuario usuario, UUID solicitudId, EstadoSolicitud nuevoEstado, String respuesta) {
@@ -104,6 +110,7 @@ public class ServicioSolicitudes {
             int revocados = consentimientos.revocarTodos(titularId, usuario.actor(),
                     ServicioConsentimientos.MOTIVO_SOLICITUD_ELIMINACION);
             perfiles.findById(titularId).ifPresent(p -> p.anonimizar(ahora));
+            cuentasAcceso.save(CuentaAccesoPorBorrar.de(titularId, ahora));
             auditoria.registrar(titularId, usuario.actor(), AccionAuditoria.ELIMINACION,
                     ServicioTitular.RECURSO_DATOS_PERSONALES, null,
                     "Datos de contacto eliminados; consentimientos revocados: " + revocados);
