@@ -1,0 +1,160 @@
+# Integración continua: en cada cambio se prueba cada pieza por separado y, si todo pasa, se construyen las imágenes.
+# En main las imágenes se publican en Docker Hub cuando el repositorio tiene la variable DOCKERHUB_USUARIO y el secreto
+# DOCKERHUB_TOKEN; sin ellos solo se construyen.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Un cambio nuevo en la misma rama cancela la ejecución anterior; en main se dejan terminar
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  java:
+    name: Pruebas ${{ matrix.modulo }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { modulo: api-gateway, ruta: services/api-gateway }
+          - { modulo: ms-cuentas, ruta: services/ms-cuentas }
+          - { modulo: ms-consentimiento, ruta: services/ms-consentimiento }
+          - { modulo: ms-alertas, ruta: services/ms-alertas }
+          - { modulo: ms-recomendaciones, ruta: services/ms-recomendaciones }
+          - { modulo: fn-detector, ruta: funciones/fn-detector }
+          - { modulo: fn-notificador, ruta: funciones/fn-notificador }
+    defaults:
+      run:
+        working-directory: ${{ matrix.ruta }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+          cache-dependency-path: ${{ matrix.ruta }}/pom.xml
+      # Testcontainers levanta PostgreSQL, RabbitMQ, Redis y Vault reales en el Docker del ejecutor
+      - name: Compilar y probar
+        run: mvn -B -ntp verify
+      - name: Resumen de las pruebas
+        if: always()
+        run: |
+          python3 - "${{ matrix.modulo }}" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import glob, sys, xml.etree.ElementTree as xml
+          suites = [xml.parse(f).getroot().attrib for f in glob.glob('target/surefire-reports/TEST-*.xml')]
+          suma = lambda campo: sum(int(s.get(campo, 0)) for s in suites)
+          print(f"**{sys.argv[1]}**: {suma('tests')} pruebas, {suma('failures') + suma('errors')} con fallas")
+          PY
+      - name: Guardar el detalle si algo falla
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pruebas-${{ matrix.modulo }}
+          path: ${{ matrix.ruta }}/target/surefire-reports
+          retention-days: 7
+
+  aplicaciones:
+    name: Pruebas ${{ matrix.aplicacion }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        aplicacion: [web, movil]
+    defaults:
+      run:
+        working-directory: aplicaciones/${{ matrix.aplicacion }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: aplicaciones/${{ matrix.aplicacion }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Los tipos corresponden al contrato OpenAPI
+        run: npm run tipos && git diff --exit-code src/api/contrato.ts
+      - name: Análisis del código, tipos y pruebas
+        run: npm run verificar
+      - name: Compilar para iOS y Android
+        if: matrix.aplicacion == 'movil'
+        run: npx expo export --platform ios --platform android
+        env:
+          EXPO_NO_TELEMETRY: 1
+
+  infraestructura:
+    name: docker-compose válido
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --env-file .env.example --profile movil config --quiet
+
+  imagenes:
+    name: Imagen ${{ matrix.imagen }}
+    needs: [java, aplicaciones, infraestructura]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { imagen: api-gateway, ruta: services/api-gateway }
+          - { imagen: ms-cuentas, ruta: services/ms-cuentas }
+          - { imagen: ms-consentimiento, ruta: services/ms-consentimiento }
+          - { imagen: ms-alertas, ruta: services/ms-alertas }
+          - { imagen: ms-recomendaciones, ruta: services/ms-recomendaciones }
+          - { imagen: fn-detector, ruta: funciones/fn-detector }
+          - { imagen: fn-notificador, ruta: funciones/fn-notificador }
+          - { imagen: web, ruta: aplicaciones/web }
+    env:
+      PUBLICAR: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DOCKERHUB_USUARIO != '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Leer la versión
+        id: version
+        working-directory: ${{ matrix.ruta }}
+        run: |
+          if [ -f pom.xml ]; then
+            version=$(python3 -c "import xml.etree.ElementTree as x; print(x.parse('pom.xml').getroot().findtext('{http://maven.apache.org/POM/4.0.0}version'))")
+          else
+            version=$(node -p "require('./package.json').version")
+          fi
+          echo "numero=$version" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v4
+      - name: Entrar a Docker Hub
+        if: env.PUBLICAR == 'true'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ vars.DOCKERHUB_USUARIO }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      # Cada imagen lleva su versión, el commit del que salió (para volver atrás) y latest
+      - name: Etiquetas
+        id: etiquetas
+        uses: docker/metadata-action@v6
+        with:
+          images: ${{ vars.DOCKERHUB_USUARIO || 'local' }}/fintech-${{ matrix.imagen }}
+          tags: |
+            type=raw,value=${{ steps.version.outputs.numero }}
+            type=sha
+            type=raw,value=latest,enable={{is_default_branch}}
+      - name: Construir y, en main, publicar
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ matrix.ruta }}
+          push: ${{ env.PUBLICAR == 'true' }}
+          tags: ${{ steps.etiquetas.outputs.tags }}
+          labels: ${{ steps.etiquetas.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.imagen }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
