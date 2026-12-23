@@ -1,4 +1,4 @@
-﻿# Verifica que las capas de datos, Vault, la mensajería y los tres bancos simulados respondan.
+﻿# Verifica que las capas de datos, Vault, la mensajería, Keycloak, el API Gateway y los tres bancos simulados respondan.
 # Uso: .\herramientas\verificar-infra.ps1   (desde la raíz del repositorio, con docker compose up -d)
 $ErrorActionPreference = 'Continue'
 $resultados = @()
@@ -9,7 +9,7 @@ function Registrar($componente, $prueba, $ok, $detalle) {
 
 # PostgreSQL: una base por microservicio
 $bases = docker exec fm-postgres psql -U fm_admin -d postgres -tAc "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE datname LIKE 'fm_%'"
-Registrar 'PostgreSQL' 'Bases por servicio' ($bases -match 'fm_cuentas' -and $bases -match 'fm_recomendaciones') $bases
+Registrar 'PostgreSQL' 'Bases por servicio' ($bases -match 'fm_cuentas' -and $bases -match 'fm_recomendaciones' -and $bases -match 'fm_identidad') $bases
 
 # Redis
 $pong = docker exec fm-redis redis-cli -a redis_dev --no-auth-warning ping
@@ -23,6 +23,14 @@ Registrar 'Vault' 'Desbloqueado y configurado' ($vault.initialized -and -not $va
 $colas = curl.exe -s -u fintech:fintech_dev http://localhost:15672/api/queues | ConvertFrom-Json
 $nombres = ($colas | ForEach-Object { $_.name }) -join ', '
 Registrar 'RabbitMQ' 'Colas y DLQ' ($colas.Count -ge 26) "$($colas.Count) colas: $nombres"
+
+# Keycloak, a través del gateway: el emisor debe ser la dirección pública
+$oidc = curl.exe -s http://localhost:8080/auth/realms/fintech/.well-known/openid-configuration | ConvertFrom-Json
+Registrar 'Keycloak' 'Realm fintech' ($oidc.issuer -eq 'http://localhost:8080/auth/realms/fintech') "emisor $($oidc.issuer)"
+
+# API Gateway: sin token no se llega a ningún servicio
+$sinSesion = curl.exe -s -o NUL -w "%{http_code}" http://localhost:8080/v1/cuentas
+Registrar 'API Gateway' 'Sin token' ($sinSesion -eq '401') "HTTP $sinSesion"
 
 # Banco A: token OAuth2 y saldo en JSON
 $token = curl.exe -s -X POST http://localhost:8091/oauth/token -d "grant_type=client_credentials&client_id=fintech-multicuenta&client_secret=secreto-banco-a" | ConvertFrom-Json
