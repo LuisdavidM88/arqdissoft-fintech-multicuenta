@@ -1,0 +1,28 @@
+# Solo para depurar en este equipo: abre los microservicios, las funciones y la consola de Keycloak en 127.0.0.1.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.puertos.yml up -d
+# Aquí no hay validación de token (la hace el gateway), por eso no se usa en el despliegue.
+services:
+  ms-cuentas:
+    ports:
+      - "127.0.0.1:8081:8081"
+  ms-consentimiento:
+    ports:
+      - "127.0.0.1:8082:8082"
+  ms-alertas:
+    ports:
+      - "127.0.0.1:8083:8083"
+  fn-detector:
+    ports:
+      - "127.0.0.1:8084:8084"
+  fn-notificador:
+    ports:
+      - "127.0.0.1:8085:8085"
+  ms-recomendaciones:
+    ports:
+      - "127.0.0.1:8086:8086"
+  api-gateway:
+    ports:
+      - "127.0.0.1:9080:9080"
+  keycloak:
+    ports:
+      - "127.0.0.1:8180:8080"

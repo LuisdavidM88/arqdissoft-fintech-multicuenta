@@ -16,6 +16,8 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`infra/postgres`](infra/postgres) | Script que crea una base y un usuario por microservicio |
 | [`infra/vault`](infra/vault) | Gestor de claves: configuración de Vault, política de mínimo privilegio y rotación de la clave |
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
+| [`infra/keycloak`](infra/keycloak) | Servicio de identidad: realm con roles, scopes, aplicaciones y usuarios de prueba |
+| [`services/api-gateway`](services/api-gateway) | API Gateway: única entrada, validación del token, límite de peticiones y enrutamiento |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
 | [`services/ms-alertas`](services/ms-alertas) | Servicio de alertas: reglas del usuario, bandeja de alertas y dispositivos |
@@ -24,15 +26,15 @@ Plataforma que permite a cada usuario monitorear varias cuentas bancarias desde 
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar el flujo completo y probar las caídas de RabbitMQ y Vault |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar el flujo completo y probar las caídas |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos, claves y mensajería
 
 | Servicio | Imagen | Puerto | Uso |
 |---|---|---|---|
-| PostgreSQL | `postgres:17-alpine` | 5432 | Bases `fm_cuentas`, `fm_consentimiento`, `fm_alertas` y `fm_recomendaciones`, cada una con su propio usuario |
-| Redis | `redis:7.4-alpine` | 6379 | Caché del último saldo de cada cuenta y de los gastos por categoría (política `volatile-lru`) |
+| PostgreSQL | `postgres:17-alpine` | 5432 | Bases `fm_cuentas`, `fm_consentimiento`, `fm_alertas`, `fm_recomendaciones` y `fm_identidad` (Keycloak), cada una con su propio usuario |
+| Redis | `redis:7.4-alpine` | 6379 | Caché del último saldo de cada cuenta y de los gastos por categoría, y conteo del límite de peticiones (política `volatile-lru`) |
 | Vault | `hashicorp/vault:1.20` | sin publicar | Cifra los números de cuenta con el motor Transit; solo lo alcanza el servicio de cuentas, por la red `secretos` |
 | RabbitMQ | `rabbitmq:4.1-management-alpine` | 5672 y 15672 | Eventos entre servicios con publicación y suscripción |
 
@@ -61,6 +63,39 @@ Cada banco expone sus datos con un formato y una autenticación diferentes, como
 
 Cuentas de prueba: `2200456789` (Banco A), `0457812390` (Banco B) y `7788001122` (Banco C). Los datos incluyen un movimiento inusual de 1.850,00 USD a las 02:17 y suscripciones repetidas entre bancos, que sirven para probar las alertas y las recomendaciones.
 
+## API Gateway (`api-gateway`) y servicio de identidad (Keycloak)
+
+El gateway es la única entrada a la plataforma: http://localhost:8080. Los microservicios, las funciones, Vault y Keycloak no publican puertos. Usa Spring Cloud Gateway (WebFlux) con Java 21: como solo reenvía peticiones, el modelo no bloqueante atiende muchas conexiones con pocos hilos.
+
+| Rutas | Destino | Quién puede entrar |
+|---|---|---|
+| `/v1/cuentas`, `/v1/movimientos`, `/v1/sincronizaciones` | `ms-cuentas` | Rol `cliente` con scope `cuentas` |
+| `/v1/consentimientos` | `ms-consentimiento` | Rol `cliente` |
+| `/v1/titular` | `ms-consentimiento` | Rol `cliente` con scope `titular`; solicitudes y auditoría también el rol `soporte` |
+| `/v1/alertas`, `/v1/reglas` | `ms-alertas` | Rol `cliente` |
+| `/v1/tablero` | `ms-recomendaciones` | Rol `cliente` |
+| `/auth/realms/fintech`, `/auth/resources` | Keycloak | Público (inicio de sesión). La consola de administración y el realm maestro no pasan |
+
+- **Validación del token.** Revisa firma, emisor, audiencia (`api-fintech`) y vigencia con las claves públicas de Keycloak, que quedan en memoria: no se llama a Keycloak en cada petición y, si se cae, quien ya inició sesión sigue trabajando mientras su token esté vigente.
+- **Identidad.** Pone `X-Titular-Id` y `X-Rol` a partir del token y descarta las que envíe el cliente, para que nadie se haga pasar por otro titular. El token no se reenvía a los servicios. Agrega `X-Request-Id` para seguir una petición.
+- **Límite de peticiones (Token Bucket en Redis).** Por usuario: 10 por segundo con ráfagas de 40, y 1 por segundo con ráfagas de 5 para sincronizar, porque llama a los bancos. En el inicio de sesión se limita por dirección IP. Al superarlo responde `429 LIMITE_SUPERADO` con `Retry-After`. El conteo está en Redis, así que sirve igual con varias réplicas; si Redis cae, se atiende sin límite.
+- **Circuit Breaker por microservicio.** Si uno no responde, el gateway contesta `503 SERVICIO_NO_DISPONIBLE` y los demás siguen funcionando.
+- **Sin estado.** No guarda sesiones ni accede a las bases de datos: se pueden agregar réplicas detrás de un balanceador.
+
+**Keycloak** maneja el registro, las claves y las sesiones; la plataforma nunca ve la contraseña. El realm se importa de `infra/keycloak/fintech-realm.json`:
+
+- La web (`web-fintech`) y el móvil (`movil-fintech`) son clientes públicos que inician sesión con **Authorization Code y PKCE**.
+- El token de acceso dura 5 minutos y el de refresco sirve una sola vez.
+- El token de acceso lleva solo el identificador, los roles y los scopes; el nombre y el correo van en el token de identidad (minimización, LOPDP).
+- Quien se registra recibe el rol `cliente` y confirma su correo. Después de 5 claves equivocadas la cuenta se bloquea por un tiempo.
+- Usuarios de desarrollo: `ana.cliente@correo.ec` (clave `Cliente.Dev2026`) y `sara.soporte@fintech.local` (clave `Soporte.Dev2026`, rol `soporte`). El cliente `pruebas-locales` permite a los scripts pedir un token con usuario y clave. Los tres son solo para el entorno local y se quitan al desplegar.
+
+**Pruebas:** 40 pruebas con Redis 7.4 real, tokens firmados en la prueba y los servicios simulados con WireMock:
+
+```
+.\herramientas\probar-servicio.ps1 -Servicio api-gateway
+```
+
 ## Servicio de cuentas (`ms-cuentas`)
 
 Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a un modelo común (`SaldoBancario`, `MovimientoBancario`) y expone la API de cuentas, movimientos y sincronizaciones del contrato. Corre en Docker en el puerto 8081.
@@ -87,7 +122,7 @@ Spring Boot 3.5 con Java 21. Integra los tres bancos, traduce sus respuestas a u
 | `POST /v1/sincronizaciones`, `GET /v1/sincronizaciones/{id}` | Sincroniza y devuelve el estado por banco (`COMPLETADA`, `BANCO_NO_DISPONIBLE`, `SIN_CONSENTIMIENTO`) y el general (`COMPLETADA`, `PARCIAL`, `FALLIDA`) |
 | `GET /actuator/health`, `/actuator/circuitbreakers`, `/actuator/circuitbreakerevents`, `/actuator/prometheus` | Salud, estado de los circuitos y métricas |
 
-El titular se identifica con la cabecera `X-Titular-Id`, que en el despliegue completo pone el API Gateway después de validar el token. El servicio no se expone directamente a Internet.
+El titular se identifica con la cabecera `X-Titular-Id`, que pone el API Gateway después de validar el token. El servicio no se expone fuera de la red interna.
 
 **Pruebas:** 78 pruebas automáticas. Los adaptadores se prueban contra los mismos mappings de `bancos-simulados` que usa docker-compose, y las pruebas de integración usan PostgreSQL 17, Redis 7.4, RabbitMQ 4.1 y Vault 1.20 reales con Testcontainers. Se ejecutan dentro de Docker, sin instalar Java ni Maven:
 
@@ -115,7 +150,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8082. Registra las autorizaciones del 
 | `GET /v1/titular/auditoria` | Registro de accesos (el rol soporte indica `titularId`) |
 | `GET /actuator/health`, `/actuator/prometheus` | Salud y métricas |
 
-El rol llega en la cabecera `X-Rol` (`cliente` o `soporte`) junto a `X-Titular-Id`; en el despliegue completo ambas las pone el API Gateway a partir del token.
+El rol llega en la cabecera `X-Rol` (`cliente` o `soporte`) junto a `X-Titular-Id`; ambas las pone el API Gateway a partir del token.
 
 Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `solicitud`, `registro_auditoria`, `evento_saliente` y `llave_idempotencia`.
 
@@ -146,7 +181,7 @@ Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógi
 | `HORARIO_NOCTURNO` | El débito ocurrió entre las 00:00 y las 05:00, hora de Ecuador (no aplica si el banco informa solo la fecha, como el extracto CSV del banco C) |
 | `MONTO_ELEVADO` | El débito es de 1.000 USD o más, aunque no haya historial |
 
-El `idEvento` de salida se deriva del de entrada, así un reintento produce el mismo evento y el servicio de alertas lo descarta. También se invoca por HTTP: `POST http://localhost:8084/evaluarMovimiento` con un `MovimientoNuevo` responde `{"inusual": true|false, "evento": ...}` sin publicar nada.
+El `idEvento` de salida se deriva del de entrada, así un reintento produce el mismo evento y el servicio de alertas lo descarta. También se invoca por HTTP dentro de la red interna: `POST http://fn-detector:8084/evaluarMovimiento` con un `MovimientoNuevo` responde `{"inusual": true|false, "evento": ...}` sin publicar nada.
 
 **Función notificadora (`fn-notificador`, puerto 8085).** Recibe `AlertaCreada` de `notificador.alerta-creada` y la entrega por los canales que eligió el usuario: push con la API de Expo (que entrega por FCM y APNs) y correo por SMTP. El evento trae los tokens push pero no el correo: la función lo pide al servicio de consentimiento (`GET /internal/v1/titulares/{id}/contacto`), que solo devuelve nombre y correo y registra la consulta en la auditoría del titular. Los canales son independientes: si falla el push igual sale el correo; solo si fallan todos se reintenta. En el entorno local el push va a `mensajeria-push` (WireMock, :8095) y el correo a Mailpit (bandeja en http://localhost:8025).
 
@@ -211,9 +246,17 @@ Spring Boot 3.5 con Java 21, en el puerto 8086. Alimenta el tablero con los gast
 .\herramientas\probar-servicio.ps1 -Servicio ms-recomendaciones
 ```
 
+## Prueba de seguridad
+
+`herramientas/probar-seguridad.ps1` revisa la entrada a la plataforma: inicia sesión con las mismas pantallas que usa el navegador (Authorization Code con PKCE), comprueba el contenido y la duración del token, que uno alterado se rechaza, que no se puede suplantar a otro titular, los permisos de `cliente` y `soporte`, el límite de peticiones, el bloqueo por claves equivocadas, los orígenes web permitidos y que ningún servicio interno sea accesible desde fuera.
+
+```
+.\herramientas\probar-seguridad.ps1
+```
+
 ## Prueba del flujo completo
 
-Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un titular nuevo y recorre todas las colas: otorga cinco consentimientos (el banco B solo para recomendar ahorro), vincula las cuentas de los tres bancos, comprueba en la base que sus números quedaron cifrados por Vault, las sincroniza, espera la alerta del débito de 1.850,00 USD con su push y su correo y comprueba que el banco B, sin permiso para detectar, no genera alertas, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
+Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` crea un usuario en Keycloak, entra por el API Gateway como la web o el móvil y recorre todas las colas: otorga cinco consentimientos (el banco B solo para recomendar ahorro), vincula las cuentas de los tres bancos, comprueba en la base que sus números quedaron cifrados por Vault, las sincroniza, espera la alerta del débito de 1.850,00 USD con su push y su correo y comprueba que el banco B, sin permiso para detectar, no genera alertas, comprueba las cuatro recomendaciones y la caché de gastos, revoca el banco B y verifica que cuentas, recomendaciones, gastos y auditoría reflejan el borrado. Al final revisa en la API de RabbitMQ que no queden mensajes en proceso ni en las colas `.dlq`.
 
 ```
 .\herramientas\probar-flujo-completo.ps1
@@ -227,6 +270,9 @@ Con todos los contenedores levantados, `herramientas/probar-flujo-completo.ps1` 
 |---|---|
 | RabbitMQ | La sincronización responde 202, sus 10 eventos esperan en `evento_saliente` y al volver se publican todos; la alerta de 1.850,00 USD llega igual |
 | Vault | Los saldos se siguen mostrando y vincular una cuenta responde 503; al volver se desbloquea solo y las claves siguen ahí |
+| Keycloak | Quien ya inició sesión sigue usando la plataforma mientras su token esté vigente (5 minutos); al volver, los usuarios siguen ahí |
+| Redis | Se atiende igual, sin caché y sin límite de peticiones |
+| Servicio de recomendaciones | El tablero responde 503 y las cuentas y alertas siguen funcionando; al volver se recupera solo |
 
 ```
 .\herramientas\probar-caidas.ps1
@@ -241,7 +287,18 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Servicios: cuentas en http://localhost:8081, consentimiento en http://localhost:8082, alertas en http://localhost:8083 y recomendaciones en http://localhost:8086. Funciones: detectora en http://localhost:8084 y notificadora en http://localhost:8085. Correos enviados: http://localhost:8025 (Mailpit).
+La plataforma queda en http://localhost:8080 (API Gateway) y los correos enviados en http://localhost:8025 (Mailpit). Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
+
+```
+docker compose up -d --wait postgres
+docker exec fm-postgres bash /docker-entrypoint-initdb.d/01-bases-por-servicio.sh
+```
+
+Para depurar un microservicio directamente, `docker-compose.puertos.yml` publica sus puertos (8081 a 8086) y la consola de Keycloak (8180) solo en este equipo:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.puertos.yml up -d
+```
 
 Verificación de toda la infraestructura (PowerShell, desde la raíz del repositorio):
 
