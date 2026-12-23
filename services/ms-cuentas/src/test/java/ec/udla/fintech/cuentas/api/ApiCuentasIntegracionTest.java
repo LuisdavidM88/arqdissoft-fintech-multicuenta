@@ -108,6 +108,39 @@ class ApiCuentasIntegracionTest extends PruebaIntegracionBase {
     }
 
     @Test
+    void repetirUnaPeticionConLaMismaLlaveDevuelveElResultadoOriginal() throws Exception {
+        UUID titular = autorizado(BancoId.values());
+        String llave = UUID.randomUUID().toString();
+        String cuentaId = null;
+        for (int intento = 0; intento < 2; intento++) {
+            String cuerpo = mvc.perform(post("/v1/cuentas").header(CABECERA, titular.toString())
+                            .header("Idempotency-Key", llave).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"bancoId\":\"BANCO_A\",\"numeroCuenta\":\"2200456789\"}"))
+                    .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+            String id = json.readTree(cuerpo).get("id").asText();
+            assertThat(cuentaId == null || cuentaId.equals(id)).isTrue();
+            cuentaId = id;
+        }
+        String sincronizacionId = null;
+        for (int intento = 0; intento < 2; intento++) {
+            String cuerpo = mvc.perform(post("/v1/sincronizaciones").header(CABECERA, titular.toString())
+                            .header("Idempotency-Key", llave))
+                    .andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.bancos[0].movimientosNuevos").value(10))
+                    .andReturn().getResponse().getContentAsString();
+            String id = json.readTree(cuerpo).get("id").asText();
+            assertThat(sincronizacionId == null || sincronizacionId.equals(id)).isTrue();
+            sincronizacionId = id;
+        }
+        // La llave de un titular no sirve para otro
+        mvc.perform(post("/v1/sincronizaciones").header(CABECERA, UUID.randomUUID().toString())
+                        .header("Idempotency-Key", llave))
+                .andExpect(status().isAccepted()).andExpect(jsonPath("$.bancos", hasSize(0)));
+        mvc.perform(post("/v1/sincronizaciones").header(CABECERA, titular.toString())
+                .header("Idempotency-Key", "no-es-uuid")).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void sincronizaYListaMovimientosPaginadosYFiltrados() throws Exception {
         UUID titular = autorizado(BancoId.values());
         String cuentaId = vincular(titular, "BANCO_A", "2200456789");
