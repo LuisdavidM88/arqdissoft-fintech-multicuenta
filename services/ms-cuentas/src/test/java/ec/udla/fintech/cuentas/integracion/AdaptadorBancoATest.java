@@ -101,7 +101,7 @@ class AdaptadorBancoATest {
     @Test
     void credencialesIncorrectasSeTraducenAlErrorDelDominio() {
         AdaptadorBancoA adaptador = new AdaptadorBancoA(
-                new PropiedadesBancos(java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(1),
+                new PropiedadesBancos(java.time.Duration.ofSeconds(2), java.time.Duration.ofSeconds(5),
                         new PropiedadesBancos.BancoA(banco.baseUrl(), "fintech-multicuenta", "clave-equivocada"),
                         new PropiedadesBancos.BancoB(banco.baseUrl(), "x"),
                         new PropiedadesBancos.BancoC(banco.baseUrl(), "x", "x")),
