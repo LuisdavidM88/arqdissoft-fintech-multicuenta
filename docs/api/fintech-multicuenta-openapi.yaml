@@ -377,7 +377,9 @@ paths:
     patch:
       tags: [Titular]
       summary: Atiende una solicitud (solo rol soporte)
-      description: Al aprobar una eliminación se revocan los consentimientos del titular y se publica `ConsentimientoRevocado`.
+      description: |
+        Al atender una eliminación se revocan los consentimientos del titular (se publica `ConsentimientoRevocado` y cada
+        servicio borra sus datos), se borra su contacto y se elimina su usuario en Keycloak.
       operationId: atenderSolicitud
       requestBody:
         required: true
@@ -922,6 +924,7 @@ components:
         accion: { type: string, enum: [CONSULTA, CREACION, MODIFICACION, REVOCACION, ELIMINACION, EXPORTACION] }
         recurso: { type: string, example: consentimiento/BANCO_B }
         finalidad: { $ref: '#/components/schemas/Finalidad' }
+        detalle: { type: string, nullable: true, example: 'Eliminados: 1 cuenta y 7 movimientos' }
         fecha: { type: string, format: date-time }
     Alerta:
       type: object
