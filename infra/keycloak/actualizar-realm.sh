@@ -1,12 +1,16 @@
 #!/bin/bash
 # Agrega a un realm que ya existe lo que se sumó después a fintech-realm.json (Keycloak solo importa el archivo la
 # primera vez). Se puede repetir: lo que ya existe no se toca.
-#   docker exec -i fm-keycloak bash -s < infra/keycloak/actualizar-realm.sh      (en cmd, desde la raíz del repositorio)
+#   docker exec fm-keycloak bash /opt/keycloak/data/import/actualizar-realm.sh
 set -euo pipefail
 KC="/opt/keycloak/bin/kcadm.sh"
 CONFIG=/tmp/kcadm.config
 "$KC" config credentials --config "$CONFIG" --server http://localhost:8080/auth --realm master \
   --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" < /dev/null 2> /dev/null
+
+"$KC" update realms/fintech --config "$CONFIG" -s displayName=Multicuenta -s loginTheme=multicuenta \
+  -s smtpServer.fromDisplayName=Multicuenta < /dev/null
+echo "Inicio de sesión con el tema multicuenta"
 
 existente=$("$KC" get clients --config "$CONFIG" -r fintech -q clientId=ms-consentimiento --fields clientId --format csv --noquotes < /dev/null)
 if [ "$existente" = "ms-consentimiento" ]; then

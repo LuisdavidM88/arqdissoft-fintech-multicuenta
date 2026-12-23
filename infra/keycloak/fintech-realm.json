@@ -1,7 +1,8 @@
 {
   "realm": "fintech",
   "enabled": true,
-  "displayName": "Plataforma Fintech Multicuenta",
+  "displayName": "Multicuenta",
+  "loginTheme": "multicuenta",
   "sslRequired": "external",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,
@@ -43,7 +44,7 @@
     "host": "mailpit",
     "port": "1025",
     "from": "no-responder@fintech.local",
-    "fromDisplayName": "Plataforma Fintech Multicuenta"
+    "fromDisplayName": "Multicuenta"
   },
   "roles": {
     "realm": [
