@@ -357,6 +357,44 @@
         "titular"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "ms-consentimiento",
+      "name": "Servicio de consentimiento",
+      "description": "Cuenta de servicio: borra al usuario cuando soporte atiende su solicitud de eliminación (LOPDP)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CONSENTIMIENTO_CLIENTE_SECRETO}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "defaultClientScopes": [
+        "basic"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "permisos de administración",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "usermodel.clientRoleMapping.clientId": "realm-management",
+            "claim.name": "resource_access.realm-management.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -395,6 +433,16 @@
       "realmRoles": [
         "soporte"
       ]
+    },
+    {
+      "username": "service-account-ms-consentimiento",
+      "enabled": true,
+      "serviceAccountClientId": "ms-consentimiento",
+      "clientRoles": {
+        "realm-management": [
+          "manage-users"
+        ]
+      }
     }
   ]
 }
