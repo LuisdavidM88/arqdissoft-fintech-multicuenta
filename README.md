@@ -157,7 +157,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 - **Decisión.** Un `MovimientoInusual` con la señal `MONTO_ATIPICO` siempre genera alerta. Las reglas activas del usuario agregan motivos y eligen los canales: `MONTO_MAXIMO` (supera un límite), `HORARIO` (franja horaria, puede cruzar la medianoche) y `COMERCIO_NUEVO` (comercio que el usuario no ha reconocido). Si el usuario no tiene reglas, las señales de horario nocturno y monto elevado también generan alerta; si nada se cumple, el movimiento se descarta.
 - **Aprendizaje.** Al marcar una alerta como `reconocida`, su comercio queda como conocido y la regla `COMERCIO_NUEVO` ya no lo marca.
 - **Idempotent Consumer.** El `idEvento` es único en la tabla de alertas: un evento repetido no crea otra alerta.
-- **Bandeja de salida.** La alerta y su `AlertaCreada` se guardan en la misma transacción y un relevo los publica con confirmación del broker, como en el servicio de consentimiento.
+- **Bandeja de salida.** La alerta y su `AlertaCreada` se guardan en la misma transacción; un relevo publica el evento con confirmación del broker y luego lo borra de `evento_saliente`, para no conservar una copia de la alerta si el titular revoca su permiso.
 - **LOPDP.** Limitación de finalidad: guarda una copia local de los consentimientos con finalidad `DETECTAR_MOVIMIENTOS_INUSUALES` (estado transportado por eventos) y solo crea alertas de los bancos que la tienen vigente con alcance `MOVIMIENTOS`; los demás movimientos inusuales se descartan sin guardar nada. Si el titular retira ese permiso, o llega `DatosEliminados`, borra las alertas de ese banco. `AlertaCreada` no lleva el correo ni números de cuenta.
 
 | Endpoint | Uso |
@@ -166,7 +166,7 @@ Spring Boot 3.5 con Java 21, en el puerto 8083.
 | `POST /v1/alertas/dispositivos` | Registra el token push del móvil (409 si ya existe) |
 | `GET /v1/reglas`, `POST /v1/reglas`, `PUT /v1/reglas/{id}`, `DELETE /v1/reglas/{id}` | Reglas de alerta del usuario |
 
-**Pruebas:** 16 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
+**Pruebas:** 17 pruebas en el servicio de alertas, 10 en la función detectora y 6 en la notificadora (RabbitMQ y PostgreSQL reales con Testcontainers, WireMock y un servidor SMTP de prueba):
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio ms-alertas
