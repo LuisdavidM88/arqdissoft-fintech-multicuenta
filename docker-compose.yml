@@ -331,6 +331,8 @@ services:
       KC_CACHE: local
     volumes:
       - ./infra/keycloak:/opt/keycloak/data/import:ro
+      # Pantallas de inicio de sesión y registro con el aspecto de Multicuenta
+      - ./infra/keycloak-tema/multicuenta:/opt/keycloak/themes/multicuenta:ro
     depends_on:
       postgres:
         condition: service_healthy

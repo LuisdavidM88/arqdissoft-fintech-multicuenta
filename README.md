@@ -85,7 +85,7 @@ El gateway es la única entrada a la plataforma: http://localhost:8080. Los micr
 - **Circuit Breaker por microservicio.** Si uno no responde, el gateway contesta `503 SERVICIO_NO_DISPONIBLE` y los demás siguen funcionando.
 - **Sin estado.** No guarda sesiones ni accede a las bases de datos: se pueden agregar réplicas detrás de un balanceador.
 
-**Keycloak** maneja el registro, las claves y las sesiones; la plataforma nunca ve la contraseña. El realm se importa de `infra/keycloak/fintech-realm.json`:
+**Keycloak** maneja el registro, las claves y las sesiones; la plataforma nunca ve la contraseña. Sus pantallas usan los colores, letras y textos de Multicuenta (`infra/keycloak-tema`), sin cambiar las plantillas de Keycloak. El realm se importa de `infra/keycloak/fintech-realm.json`:
 
 - La web (`web-fintech`) y el móvil (`movil-fintech`) son clientes públicos que inician sesión con **Authorization Code y PKCE**.
 - El token de acceso dura 5 minutos y el de refresco sirve una sola vez.
@@ -362,10 +362,10 @@ docker compose up -d --wait postgres
 docker exec fm-postgres bash /docker-entrypoint-initdb.d/01-bases-por-servicio.sh
 ```
 
-Si el realm de Keycloak ya se había importado, los cambios posteriores se aplican así (en `cmd`):
+Si el realm de Keycloak ya se había importado, los cambios posteriores se aplican así (`abrir-movil.ps1` lo hace solo si hace falta):
 
 ```
-docker exec -i fm-keycloak bash -s < infra/keycloak/actualizar-realm.sh
+docker exec fm-keycloak bash /opt/keycloak/data/import/actualizar-realm.sh
 ```
 
 Para depurar un microservicio directamente, `docker-compose.puertos.yml` publica sus puertos (8081 a 8086) y la consola de Keycloak (8180) solo en este equipo:
