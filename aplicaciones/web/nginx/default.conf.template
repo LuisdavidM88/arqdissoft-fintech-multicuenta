@@ -1,0 +1,40 @@
+# Sirve la aplicación web ya compilada. La configuración se completa al arrancar con la variable URL_API.
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml application/json;
+
+    # Solo se ejecuta código de esta aplicación y solo se conecta con el API Gateway
+    set $politica "default-src 'self'; connect-src 'self' ${URL_API}; img-src 'self' data:; style-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    add_header Content-Security-Policy $politica always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()" always;
+    add_header Cache-Control $cache always;
+
+    location = /salud {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Cualquier ruta de la aplicación (/movimientos, /bancos...) la resuelve el navegador
+    location / {
+        try_files $uri /index.html;
+    }
+
+    # Un archivo que no existe responde 404, no la página principal
+    location /assets/ {
+        try_files $uri =404;
+    }
+}
+
+# Los archivos de /assets llevan una huella en el nombre: no cambian nunca. Lo demás se revisa en cada visita.
+map $uri $cache {
+    default      "no-cache";
+    ~^/assets/   "public, max-age=31536000, immutable";
+}
