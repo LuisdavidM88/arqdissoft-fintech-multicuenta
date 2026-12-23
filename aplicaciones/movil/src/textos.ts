@@ -136,8 +136,11 @@ export const mesLargo = (mes: string) => nombreMes.format(new Date(`${mes}-15T00
 
 export const concepto = (m: Pick<Movimiento, 'comercio' | 'descripcion'>) => m.comercio || m.descripcion;
 
+/** Los servicios escriben «360,00 USD» en sus textos; aquí se lee igual que en el resto de la aplicación: $360,00. */
+export const conSigno = (texto: string) => texto.replace(/(\d[\d.]*,\d{2}) USD/g, '$$$1');
+
 /** Una alerta puede tener varias señales; la primera es la principal. */
-export const senales = (motivo: string) => motivo.split('; ');
+export const senales = (motivo: string) => conSigno(motivo).split('; ');
 
 export const terminadaEn = (c: Pick<Cuenta, 'numeroEnmascarado'>) => c.numeroEnmascarado.replace(/\*+/, 'terminada en ');
 
