@@ -24,6 +24,7 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`infra/keycloak`](infra/keycloak) | Servicio de identidad: realm con roles, scopes, aplicaciones y usuarios de prueba |
 | [`infra/keycloak-tema`](infra/keycloak-tema) | Aspecto de las pantallas de inicio de sesión |
+| [`infra/monitoreo`](infra/monitoreo) | Prometheus con sus alertas y las pruebas de las alertas, Alertmanager y el tablero de Grafana |
 | [`services/api-gateway`](services/api-gateway) | API Gateway: única entrada, validación del token, límite de peticiones y enrutamiento |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
@@ -33,7 +34,7 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo y probar las caídas |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas y probar el monitoreo |
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
 | [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
@@ -306,11 +307,42 @@ El segundo comando vuelve a dejar la plataforma en `localhost`, que es lo que es
 
 **Pruebas:** 23 pruebas (sesión y renovación del token, conexión de un banco, avisos y pantallas) con Jest y React Native Testing Library. Se ejecutan al construir la imagen del servidor de desarrollo y en la integración continua.
 
+## Monitoreo (Prometheus, Alertmanager y Grafana)
+
+Prometheus lee cada 10 segundos las métricas que ya publican los cinco servicios y las dos funciones, además de Keycloak y RabbitMQ. Grafana las muestra en un tablero y Alertmanager avisa por correo, que en el entorno local llega a Mailpit.
+
+| Dirección | Contenido |
+|---|---|
+| http://localhost:3001 | Tablero «Plataforma Multicuenta», se ve sin iniciar sesión y solo para lectura |
+| http://localhost:9090/alerts | Estado de cada alerta |
+| http://localhost:8025 | Correos con los avisos |
+
+Las tres direcciones responden solo en este equipo. Las métricas no llevan datos personales: usan la ruta, el servicio, el banco o la cola, nunca el titular.
+
+El tablero tiene cinco partes: estado de los servicios y alertas activas, entrada (peticiones, percentil 95 y rechazos por ruta), circuito y llamadas de cada banco, mensajes en las colas y recursos de cada servicio.
+
+| Alerta | Cuándo avisa | Qué significa |
+|---|---|---|
+| `ServicioCaido` | Un servicio no responde durante 30 s | Los demás siguen atendiendo |
+| `CircuitoDeBancoAbierto` | El circuito de un banco lleva 10 s abierto o en prueba | Los usuarios ven el último saldo guardado |
+| `MensajesFallidos` | Hay mensajes en una cola `.dlq` durante 30 s | Un evento agotó sus intentos y hay que revisarlo |
+| `ColaAcumulada` | Más de 100 mensajes en espera durante 1 min | El servicio que consume la cola necesita réplicas |
+| `ErroresEnLaEntrada` | Más del 5 % de las peticiones termina en 5xx | Falla una ruta del gateway |
+| `EntradaLenta` | El percentil 95 de las consultas correctas de una ruta pasa de 1 s | Hay que revisar la caché, la base o las réplicas |
+
+Cada servicio, banco o cola tiene su propio aviso, y otro correo confirma cuando el problema se resuelve. Las alertas tienen pruebas (`infra/monitoreo/prometheus/reglas-prueba.yml`) que se ejecutan en la integración continua.
+
+`herramientas/probar-monitoreo.ps1` comprueba que se lean los nueve objetivos, deja al banco B sin responder y apaga el servicio de recomendaciones. Verifica que lleguen los dos avisos, que el usuario siga viendo su saldo y que las alertas terminen solas:
+
+```
+.\herramientas\probar-monitoreo.ps1
+```
+
 ## Integración continua (GitHub Actions)
 
 `.github/workflows/ci.yml` se ejecuta en cada cambio de `main` y en cada *pull request*:
 
-1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android.
+1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se valida el `docker-compose` y se prueban las alertas del monitoreo.
 2. **Imágenes**: solo si todo lo anterior pasa, se construye la imagen de cada servicio, función y de la web.
 3. **Publicación** (solo en `main`): las imágenes se suben a Docker Hub como `<usuario>/fintech-<pieza>` con tres etiquetas: su versión, el commit del que salieron (`sha-…`), que sirve para volver a una versión anterior, y `latest`.
 
@@ -363,7 +395,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-La aplicación web queda en http://localhost:3000, el API Gateway en http://localhost:8080 y los correos enviados en http://localhost:8025 (Mailpit). Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
+La aplicación web queda en http://localhost:3000, el API Gateway en http://localhost:8080, los correos enviados en http://localhost:8025 (Mailpit) y el tablero de monitoreo en http://localhost:3001. Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
 
 ```
 docker compose up -d --wait postgres
