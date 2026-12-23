@@ -1,4 +1,4 @@
-import type { Alerta, Consentimiento, Cuenta, Movimiento } from '../api/tipos';
+import type { Alerta, Consentimiento, Cuenta, Movimiento, Recomendacion } from '../api/tipos';
 
 export const API = 'http://localhost:8080';
 
@@ -47,6 +47,11 @@ export const permiso = (cambios: Partial<Consentimiento> = {}): Consentimiento =
   id: 'p1', bancoId: 'BANCO_A', finalidad: 'CONSOLIDAR_SALDOS', alcance: ['SALDOS', 'MOVIMIENTOS'], estado: 'VIGENTE',
   otorgadoEn: '2026-12-20T00:00:00Z', vigenteHasta: '2027-12-20', revocadoEn: null, ...cambios,
 });
+
+export const recomendacion = (cambios: Partial<Recomendacion> = {}): Recomendacion => ({
+  id: 'r1', tipo: 'SUSCRIPCION_DUPLICADA', titulo: 'Separa 360,00 USD apenas recibas tus ingresos', descripcion: 'En los últimos 30 días ingresaron 1.800,00 USD.',
+  ahorroEstimadoMensual: { monto: 360, moneda: 'USD' }, estado: 'NUEVA', generadaEn: '2026-12-23T00:00:00Z', ...cambios,
+} as Recomendacion);
 
 /** Un titular con una cuenta, un movimiento inusual y todos los servicios funcionando. */
 export const todoFunciona = (): Record<string, Atender> => ({
