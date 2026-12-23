@@ -13,7 +13,7 @@
 
     <groupId>ec.udla.fintech</groupId>
     <artifactId>ms-cuentas</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
     <name>ms-cuentas</name>
     <description>Servicio de cuentas: integra los bancos externos y guarda cuentas y movimientos en el modelo común</description>
 
