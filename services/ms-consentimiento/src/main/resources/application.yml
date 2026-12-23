@@ -37,6 +37,14 @@ servicios:
     url: ${CUENTAS_URL:http://localhost:8081}
     tiempo-conexion: 1s
     tiempo-lectura: 2s
+  # Keycloak, por la red interna: borra al usuario cuando se atiende su solicitud de eliminación
+  identidad:
+    url: ${IDENTIDAD_URL:http://localhost:8180}
+    realm: fintech
+    cliente: ms-consentimiento
+    secreto: ${CONSENTIMIENTO_CLIENTE_SECRETO:consentimiento_cliente_dev}
+    tiempo-conexion: 1s
+    tiempo-lectura: 5s
 
 consentimiento:
   vigencia-maxima-meses: 12
@@ -44,6 +52,8 @@ consentimiento:
     relevo-ms: 1000              # cada cuánto se publican los eventos pendientes de la bandeja de salida
     lote: 50
     espera-confirmacion-ms: 5000
+  borrado-acceso:
+    cada: 5s                     # cada cuánto se borran en Keycloak los usuarios pendientes
   vencimiento:
     cron: "0 5 * * * *"          # cada hora, a los 5 minutos (hora de Ecuador)
 
