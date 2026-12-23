@@ -7,7 +7,10 @@ import ec.udla.fintech.cuentas.aplicacion.SinConsentimientoException;
 import ec.udla.fintech.cuentas.dominio.BancoNoDisponibleException;
 import ec.udla.fintech.cuentas.dominio.CuentaNoEncontradaEnBancoException;
 import ec.udla.fintech.cuentas.dominio.IntegracionBancariaException;
+import ec.udla.fintech.cuentas.seguridad.GestorClavesNoDisponibleException;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -21,6 +24,8 @@ import java.time.Instant;
 /** Traduce las excepciones al esquema Error del contrato. Nunca incluye números de cuenta en el detalle. */
 @RestControllerAdvice
 public class ManejadorErrores {
+
+    private static final Logger LOG = LoggerFactory.getLogger(ManejadorErrores.class);
 
     @ExceptionHandler(Titular.NoAutenticadoException.class)
     ResponseEntity<Respuestas.Error> noAutenticado(Exception e, HttpServletRequest peticion) {
@@ -62,6 +67,13 @@ public class ManejadorErrores {
     ResponseEntity<Respuestas.Error> bancoNoDisponible(IntegracionBancariaException e, HttpServletRequest peticion) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, "BANCO_NO_DISPONIBLE",
                 "El banco no responde en este momento. Intenta más tarde.", String.valueOf(e.getBanco()), peticion);
+    }
+
+    @ExceptionHandler(GestorClavesNoDisponibleException.class)
+    ResponseEntity<Respuestas.Error> sinGestorDeClaves(Exception e, HttpServletRequest peticion) {
+        LOG.error("No se pudo usar el gestor de claves", e);
+        return error(HttpStatus.SERVICE_UNAVAILABLE, "SERVICIO_NO_DISPONIBLE",
+                "No podemos completar la operación en este momento. Intenta más tarde.", null, peticion);
     }
 
     @ExceptionHandler(IntegracionBancariaException.class)
