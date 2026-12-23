@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "Multicuenta",
+    "slug": "multicuenta",
+    "version": "0.1.0",
+    "scheme": "fintechmulticuenta",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "icon": "./assets/icono.png",
+    "ios": { "bundleIdentifier": "ec.udla.fintech.multicuenta", "supportsTablet": true },
+    "android": {
+      "package": "ec.udla.fintech.multicuenta",
+      "adaptiveIcon": { "foregroundImage": "./assets/icono-adaptable.png", "backgroundColor": "#10363f" }
+    },
+    "web": { "output": "single" },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-notifications",
+      ["expo-splash-screen", { "image": "./assets/icono-adaptable.png", "backgroundColor": "#10363f", "imageWidth": 180 }]
+    ]
+  }
+}
