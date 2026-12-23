@@ -20,6 +20,8 @@ info:
     - Listas paginadas con `pagina` y `tamanoPagina` (máximo 100).
     - Las operaciones que crean recursos o inician procesos aceptan `Idempotency-Key`; si la petición se repite por un reintento de red, no se duplica.
     - Todos los errores usan el esquema `Error`.
+    - Cualquier ruta puede responder `429 LIMITE_SUPERADO` si se supera el límite del usuario, o `503 SERVICIO_NO_DISPONIBLE` si su microservicio no responde; ambas indican en `Retry-After` cuántos segundos esperar.
+    - Cada respuesta incluye `X-Request-Id`, para seguir la petición en los registros.
 
     **Protección de datos (LOPDP)**
     - Ningún banco se consulta sin un consentimiento vigente para esa finalidad.
@@ -622,7 +624,7 @@ components:
       description: Token de acceso emitido por el servicio de identidad (Keycloak). Vence en 5 minutos y se renueva con el token de refresco.
     oidc:
       type: oauth2
-      description: Inicio de sesión con Authorization Code + PKCE para la web y la app móvil. El gateway reenvía `/auth/**` al servicio de identidad.
+      description: Inicio de sesión con Authorization Code + PKCE para la web y la app móvil. El gateway reenvía `/auth/realms/fintech/**` al servicio de identidad.
       flows:
         authorizationCode:
           authorizationUrl: http://localhost:8080/auth/realms/fintech/protocol/openid-connect/auth
@@ -728,7 +730,7 @@ components:
     ServicioNoDisponible:
       description: |
         No se puede completar por ahora. `BANCO_NO_DISPONIBLE` si el banco no responde o su circuito está abierto;
-        `SERVICIO_NO_DISPONIBLE` si no se puede cifrar o descifrar el número de cuenta (nunca se guarda sin cifrar).
+        `SERVICIO_NO_DISPONIBLE` si no se puede cifrar o descifrar el número de cuenta (nunca se guarda sin cifrar) o si el microservicio no responde.
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
