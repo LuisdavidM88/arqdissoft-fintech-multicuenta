@@ -1,0 +1,90 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:redis_dev}
+      # Si Redis no responde pronto, la petición sigue sin límite
+      connect-timeout: 500ms
+      timeout: 500ms
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Las claves se piden a Keycloak por la red interna; el emisor es la dirección pública que ve el navegador
+          jwk-set-uri: ${IDENTIDAD_URL:http://localhost:8180}/auth/realms/fintech/protocol/openid-connect/certs
+          issuer-uri: ${IDENTIDAD_EMISOR:http://localhost:8080/auth/realms/fintech}
+          audiences: api-fintech
+  cloud:
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            connect-timeout: 2000
+            response-timeout: 20s
+          routes:
+            - id: cuentas
+              uri: ${CUENTAS_URL:http://localhost:8081}
+              predicates:
+                - Path=/v1/cuentas/**,/v1/movimientos/**,/v1/sincronizaciones/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: cuentas, fallbackUri: 'forward:/respaldo/cuentas' }
+            - id: consentimiento
+              uri: ${CONSENTIMIENTO_URL:http://localhost:8082}
+              predicates:
+                - Path=/v1/consentimientos/**,/v1/titular/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: consentimiento, fallbackUri: 'forward:/respaldo/consentimiento' }
+            - id: alertas
+              uri: ${ALERTAS_URL:http://localhost:8083}
+              predicates:
+                - Path=/v1/alertas/**,/v1/reglas/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: alertas, fallbackUri: 'forward:/respaldo/alertas' }
+            - id: recomendaciones
+              uri: ${RECOMENDACIONES_URL:http://localhost:8086}
+              predicates:
+                - Path=/v1/tablero/**
+              filters:
+                - name: CircuitBreaker
+                  args: { name: recomendaciones, fallbackUri: 'forward:/respaldo/recomendaciones' }
+            # Solo el realm de la plataforma y los estilos: la administración de Keycloak no pasa por el gateway
+            - id: identidad
+              uri: ${IDENTIDAD_URL:http://localhost:8180}
+              predicates:
+                - Path=/auth/realms/fintech/**,/auth/resources/**
+              filters:
+                - PreserveHostHeader
+
+gateway:
+  seguridad:
+    origenes-web: ${ORIGENES_WEB:http://localhost:3000,http://localhost:5173}
+  limite:
+    general: { por-segundo: 10, rafaga: 40 }
+    sincronizacion: { por-segundo: 1, rafaga: 5 }
+    inicio-de-sesion: { por-segundo: 10, rafaga: 60 }
+
+# Salud y métricas en un puerto aparte que no se publica fuera de la red interna
+management:
+  server:
+    port: 9080
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+      group:
+        readiness:
+          include: readinessState
