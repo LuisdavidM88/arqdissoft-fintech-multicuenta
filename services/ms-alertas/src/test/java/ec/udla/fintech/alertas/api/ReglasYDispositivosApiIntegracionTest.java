@@ -1,12 +1,17 @@
 package ec.udla.fintech.alertas.api;
 
+import ec.udla.fintech.alertas.persistencia.Dispositivo;
+import ec.udla.fintech.alertas.persistencia.DispositivoRepositorio;
 import ec.udla.fintech.alertas.soporte.PruebaIntegracionBase;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
+import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.startsWith;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -21,6 +26,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class ReglasYDispositivosApiIntegracionTest extends PruebaIntegracionBase {
 
     private static final String T = Titular.CABECERA;
+
+    @Autowired
+    DispositivoRepositorio dispositivos;
 
     @Test
     void creaReemplazaYEliminaReglasDelPropioTitular() throws Exception {
@@ -84,5 +92,25 @@ class ReglasYDispositivosApiIntegracionTest extends PruebaIntegracionBase {
         mvc.perform(post("/v1/alertas/dispositivos").header(T, titular).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"plataforma\":\"windows\",\"tokenPush\":\"x\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void siOtraPersonaUsaElTelefonoLaAnteriorDejaDeRecibirAvisosAhi() throws Exception {
+        UUID primera = UUID.randomUUID();
+        UUID segunda = UUID.randomUUID();
+        for (String token : List.of("compartido", "propio")) {
+            registrar(primera, token);
+        }
+        registrar(segunda, "compartido");
+
+        assertThat(dispositivos.findByTitularIdOrderByRegistradoEn(primera)).extracting(Dispositivo::getTokenPush)
+                .containsExactly("ExponentPushToken[propio]");
+        assertThat(dispositivos.findByTitularIdOrderByRegistradoEn(segunda)).hasSize(1);
+    }
+
+    private void registrar(UUID titular, String token) throws Exception {
+        mvc.perform(post("/v1/alertas/dispositivos").header(T, titular).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"plataforma\":\"ios\",\"tokenPush\":\"ExponentPushToken[" + token + "]\"}"))
+                .andExpect(status().isCreated());
     }
 }
