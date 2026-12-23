@@ -14,14 +14,13 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.util.Date;
 import java.util.List;
 
 /**
- * Relevo de la bandeja de salida: publica los eventos pendientes en orden y solo los marca como publicados
- * cuando RabbitMQ confirma que los recibió. Si el broker falla, se detiene y lo vuelve a intentar en la siguiente
- * vuelta. La entrega es "al menos una vez": los consumidores descartan duplicados por el identificador del evento.
+ * Relevo de la bandeja de salida: publica los eventos pendientes en orden y solo los borra de la bandeja cuando
+ * RabbitMQ confirma que los recibió, para no conservar una copia de cada alerta (minimización, LOPDP). Si el broker
+ * falla, se detiene y lo vuelve a intentar en la siguiente vuelta. La entrega es "al menos una vez": los consumidores descartan duplicados por el identificador del evento.
  */
 @Component
 public class RelevoEventosSalientes {
@@ -30,16 +29,14 @@ public class RelevoEventosSalientes {
 
     private final EventoSalienteRepositorio eventos;
     private final RabbitTemplate rabbit;
-    private final Clock reloj;
     private final int lote;
     private final long esperaConfirmacionMs;
 
-    public RelevoEventosSalientes(EventoSalienteRepositorio eventos, RabbitTemplate rabbit, Clock reloj,
+    public RelevoEventosSalientes(EventoSalienteRepositorio eventos, RabbitTemplate rabbit,
                                   @Value("${alertas.eventos.lote:50}") int lote,
                                   @Value("${alertas.eventos.espera-confirmacion-ms:5000}") long esperaConfirmacionMs) {
         this.eventos = eventos;
         this.rabbit = rabbit;
-        this.reloj = reloj;
         this.lote = lote;
         this.esperaConfirmacionMs = esperaConfirmacionMs;
     }
@@ -53,7 +50,7 @@ public class RelevoEventosSalientes {
         for (EventoSaliente evento : pendientes) {
             try {
                 publicar(evento);
-                evento.marcarPublicado(reloj.instant());
+                eventos.delete(evento);
                 publicados++;
             } catch (RuntimeException e) {
                 evento.registrarFallo(e.getMessage());
