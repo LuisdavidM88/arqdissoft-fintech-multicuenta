@@ -1,6 +1,7 @@
-# Integración continua: en cada cambio se prueba cada pieza por separado y, si todo pasa, se construyen las imágenes.
-# En main las imágenes se publican en Docker Hub cuando el repositorio tiene la variable DOCKERHUB_USUARIO y el secreto
-# DOCKERHUB_TOKEN; sin ellos solo se construyen.
+# Integración y despliegue continuo: en cada cambio se prueba cada pieza por separado y, si todo pasa, se construyen las
+# imágenes. En main se publican en Docker Hub cuando el repositorio tiene la variable DOCKERHUB_USUARIO y el secreto
+# DOCKERHUB_TOKEN; sin ellos solo se construyen. Al final, la plataforma completa se despliega desde Docker Hub en una
+# máquina limpia y se recorre el flujo de punta a punta.
 name: CI
 
 on:
@@ -113,9 +114,20 @@ jobs:
           promtool test rules /etc/prometheus/reglas-prueba.yml /etc/prometheus/reglas-escala-prueba.yml
           docker run --rm -v "$PWD/infra/monitoreo/alertmanager:/etc/alertmanager:ro" --entrypoint amtool prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 
+  # La función detectora no solo corre en Docker: aquí la invoca el emulador oficial de AWS Lambda
+  lambda:
+    name: Función en AWS Lambda
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Invocar la función en el emulador
+        shell: pwsh
+        run: ./herramientas/probar-lambda.ps1
+
   imagenes:
     name: Imagen ${{ matrix.imagen }}
-    needs: [java, aplicaciones, infraestructura]
+    needs: [java, aplicaciones, infraestructura, lambda]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -170,3 +182,27 @@ jobs:
           labels: ${{ steps.etiquetas.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.imagen }}
           cache-to: type=gha,mode=max,scope=${{ matrix.imagen }}
+
+  # Con las imágenes de este cambio en main; en un pull request, con las últimas publicadas
+  despliegue:
+    name: Despliegue y flujo completo
+    needs: imagenes
+    if: vars.DOCKERHUB_USUARIO != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      REGISTRO_IMAGENES: ${{ vars.DOCKERHUB_USUARIO }}
+      CAMBIO: ${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Desplegar desde Docker Hub
+        shell: pwsh
+        run: ./herramientas/desplegar.ps1 -Version $(if ($env:CAMBIO) { "sha-$($env:CAMBIO.Substring(0, 7))" } else { 'latest' })
+      - name: Recorrer el flujo completo
+        shell: pwsh
+        run: ./herramientas/probar-flujo-completo.ps1
+      - name: Estado y registros si algo falla
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --tail 60
