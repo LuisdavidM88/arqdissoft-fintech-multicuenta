@@ -1,4 +1,4 @@
-import type { BancoId, Cuenta, Finalidad, Movimiento, RegistroAuditoria, Solicitud, TipoRegla } from './api/tipos';
+import type { Alerta, BancoId, Cuenta, Finalidad, Movimiento, RegistroAuditoria, Solicitud, TipoRegla } from './api/tipos';
 
 export const BANCOS: BancoId[] = ['BANCO_A', 'BANCO_B', 'BANCO_C'];
 export const NOMBRE_BANCO: Record<BancoId, string> = { BANCO_A: 'Banco A', BANCO_B: 'Banco B', BANCO_C: 'Banco C' };
@@ -136,5 +136,11 @@ export const mesLargo = (mes: string) => nombreMes.format(new Date(`${mes}-15T00
 
 export const concepto = (m: Pick<Movimiento, 'comercio' | 'descripcion'>) => m.comercio || m.descripcion;
 
+/** Los servicios escriben «360,00 USD» en sus textos; aquí se lee igual que en el resto de la aplicación: $360,00. */
+export const conSigno = (texto: string) => texto.replace(/(\d[\d.]*,\d{2}) USD/g, '$$$1');
+
 /** Una alerta puede tener varias señales; la primera es la principal. */
-export const senales = (motivo: string) => motivo.split('; ');
+export const senales = (motivo: string) => conSigno(motivo).split('; ');
+
+/** Vista y sin responder no es lo mismo que nueva: el titular todavía no dijo si el movimiento es suyo. */
+export const situacion = (a: Pick<Alerta, 'leida'>) => (a.leida ? 'Sin confirmar' : 'Por revisar');
