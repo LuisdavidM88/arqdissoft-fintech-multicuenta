@@ -23,6 +23,7 @@ const abrir = (ruta = '/') => render(
 );
 
 beforeEach(() => { entrarComo('cliente'); servidor.use(...todoFunciona()); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('sesión y roles', () => {
   it('sin sesión muestra la entrada y vuelve a la página pedida', async () => {
@@ -47,11 +48,14 @@ describe('sesión y roles', () => {
 
 describe('libreta', () => {
   it('muestra el saldo, resalta lo inusual y ordena los gastos de mayor a menor', async () => {
+    vi.setSystemTime('2027-01-05T15:00:00Z');
     abrir();
     expect(await screen.findByText('Por revisar: El monto supera 65 veces tu promedio')).toBeInTheDocument();
     expect(screen.getAllByText('$1.380,77').length).toBe(2);
     const barras = (await screen.findByText('Compras')).closest('ul')!;
     expect(within(barras).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Compras$75,00', 'Salud$25,00']);
+    // Ya es enero, pero el último movimiento es de diciembre: se abre el mes que tiene algo que mostrar
+    expect(screen.getByRole('combobox', { name: 'Mes' })).toHaveValue('2026-12');
   });
 
   it('lo que falta revisar se avisa junto al total y, una vez visto, queda sin confirmar', async () => {
