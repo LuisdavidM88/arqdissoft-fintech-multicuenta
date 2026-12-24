@@ -3,8 +3,13 @@ package ec.udla.fintech.gateway;
 import ec.udla.fintech.gateway.soporte.PruebaGatewayBase;
 import ec.udla.fintech.gateway.soporte.Tokens;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Flux;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.any;
@@ -16,6 +21,9 @@ import static com.github.tomakehurst.wiremock.http.Fault.CONNECTION_RESET_BY_PEE
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ResilienciaTest extends PruebaGatewayBase {
+
+    @LocalServerPort
+    private int puerto;
 
     @Test
     void siUnServicioCaeSeAbreSuCircuitoYLosDemasSiguen() throws InterruptedException {
@@ -45,6 +53,18 @@ class ResilienciaTest extends PruebaGatewayBase {
         long inicio = System.nanoTime();
         consultar("/v1/tablero/gastos", Tokens.cliente(titular)).exchange().expectStatus().isEqualTo(503);
         assertThat(Duration.ofNanos(System.nanoTime() - inicio)).isLessThan(Duration.ofSeconds(4));
+    }
+
+    /** Lo encontró la prueba de carga: la biblioteca solo permite 25 peticiones a la vez por servicio si no se le indica otra cosa. */
+    @Test
+    void muchosUsuariosALaVezNoSeRechazanSiElServicioEstaSano() {
+        CUENTAS.stubFor(any(anyUrl()).willReturn(okJson("{}").withFixedDelay(300)));
+        List<HttpStatusCode> estados = Flux.range(0, 60)
+                .flatMap(i -> WebClient.create("http://localhost:" + puerto).get().uri("/v1/cuentas")
+                        .headers(h -> h.setBearerAuth(Tokens.cliente(UUID.randomUUID().toString())))
+                        .exchangeToMono(r -> r.releaseBody().thenReturn(r.statusCode())), 60)
+                .collectList().block(Duration.ofSeconds(20));
+        assertThat(estados).hasSize(60).allMatch(HttpStatusCode::is2xxSuccessful);
     }
 
     @Test
