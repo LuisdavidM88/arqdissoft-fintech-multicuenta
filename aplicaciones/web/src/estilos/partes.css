@@ -50,6 +50,11 @@ p.falla { display: block; }
 .pagina-derecha { background: linear-gradient(to right, #eaf0ef, transparent 2.25rem); }
 .pagina-izquierda h1 { font-size: 1.375rem; }
 .saldo-total { font-size: clamp(2.5rem, 5vw, 3.5rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+.sin-revisar { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; margin-top: 1rem; padding: 0.7rem 1rem; border-radius: 3px; background: var(--resaltador); color: var(--tinta); text-decoration: none; }
+.sin-revisar:hover { color: var(--tinta); }
+.sin-revisar-cual { display: block; font-size: 0.9375rem; }
+.sin-revisar-ir { font-weight: 700; text-decoration: underline; text-underline-offset: 0.18em; }
+.sin-revisar:hover .sin-revisar-ir { text-decoration-thickness: 2px; }
 .cuentas li { display: flex; align-items: baseline; gap: 1rem; padding: 0.7rem 0; border-bottom: 1px solid var(--renglon); }
 .pagina-izquierda .cuentas { margin: 1.25rem 0 1.5rem; border-top: 1px solid var(--renglon); }
 .pagina-derecha { display: grid; gap: 1rem; align-content: start; }
@@ -103,7 +108,8 @@ p.falla { display: block; }
 .alerta-abierta .alerta-monto { background: linear-gradient(transparent 0.2rem, var(--resaltador) 0.2rem, var(--resaltador) calc(100% - 0.2rem), transparent calc(100% - 0.2rem)); }
 .alerta-donde { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; color: var(--tinta-suave); }
 .nueva { margin-left: 0.6rem; font: 700 0.875rem var(--texto); color: var(--accion); }
-.consejo { padding: 0.75rem 1rem; background: #dbe8e7; }
+.consejo { display: grid; gap: 0.4rem; justify-items: start; padding: 0.75rem 1rem; background: #dbe8e7; }
+.no-es-mio { color: var(--peligro); }
 .reglas li { display: flex; align-items: start; justify-content: space-between; gap: 1rem; padding: 0.75rem 0; border-top: 1px solid var(--renglon); }
 .interruptor, .opcion { display: flex; align-items: start; gap: 0.7rem; font-weight: 400; cursor: pointer; }
 .interruptor small, .opcion small { display: block; }
