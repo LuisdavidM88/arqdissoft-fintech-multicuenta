@@ -21,8 +21,11 @@ afterEach(() => consultas.clear());
 const mostrar = (pantalla: ReactNode) => render(<QueryClientProvider client={consultas}><Avisos>{pantalla}</Avisos></QueryClientProvider>);
 
 it('la libreta suma los bancos y señala el movimiento por revisar', async () => {
-  simularServidor(todoFunciona());
+  const servidor = simularServidor(todoFunciona());
   await mostrar(<Libreta />);
+  // Los gastos se abren en el mes del último movimiento, aunque ya haya empezado otro
+  expect(await screen.findByText('En qué gastaste en diciembre')).toBeTruthy();
+  await waitFor(() => expect(servidor.a('/v1/tablero/gastos').map((p) => p.consulta.get('mes'))).toEqual(['2026-12']));
   expect(await screen.findByText('Tienes en total')).toBeTruthy();
   expect(screen.getAllByText('$1.380,77')).toHaveLength(2);
   expect(await screen.findByLabelText(/Tecno Import, retiro de 1\.850,00 dólares, 14 dic\. Por revisar: El monto supera/)).toBeTruthy();
