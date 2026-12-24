@@ -7,8 +7,8 @@ global:
 
 route:
   receiver: operaciones
-  # Un aviso por cada servicio, banco, cola o ruta, para que el asunto diga exactamente qué falla
-  group_by: [alertname, servicio, name, queue, routeId]
+  # Un aviso por cada servicio, banco, cola, ruta o grupo de réplicas, para que el asunto diga exactamente qué falla
+  group_by: [alertname, servicio, name, queue, routeId, proxy]
   group_wait: 10s
   group_interval: 30s
   repeat_interval: 4h
