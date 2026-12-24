@@ -1,5 +1,5 @@
 import type { Alerta, Movimiento } from '../api/tipos';
-import { concepto, fecha, fechaCorta, monto, senales } from '../textos';
+import { concepto, fecha, fechaCorta, monto, senales, situacion } from '../textos';
 import { Banco } from './Banco';
 
 interface Propiedades { movimientos: Movimiento[]; alertas: Alerta[]; titulo: string; compacta?: boolean }
@@ -27,7 +27,7 @@ export function Renglones({ movimientos, alertas, titulo, compacta }: Propiedade
               <td className="cuando"><time dateTime={m.fecha}>{compacta ? fechaCorta(m.fecha) : fecha(m.fecha)}</time></td>
               <td>
                 <span className="concepto">{concepto(m)}</span>
-                {alerta && <span className="motivo">Por revisar: {compacta ? senales(alerta.motivo)[0] : senales(alerta.motivo).join('. ')}</span>}
+                {alerta && <span className="motivo">{situacion(alerta)}: {compacta ? senales(alerta.motivo)[0] : senales(alerta.motivo).join('. ')}</span>}
                 <span className="banco-en-concepto"><Banco id={m.bancoId} /></span>
               </td>
               <td className="col-banco"><Banco id={m.bancoId} /></td>
