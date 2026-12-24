@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import {
   useAlertas, useCuentas, useDatosTitular, useGastos, useMovimientos, useRecomendaciones, useRectificar,
-  useResponderRecomendacion, useSincronizar,
+  useResponderRecomendacion, useSincronizar, useUltimoMes,
 } from '../api/consultas';
 import type { Cuenta, Sincronizacion } from '../api/tipos';
 import { mensajeDe, useAvisar } from '../componentes/avisos';
@@ -119,23 +119,26 @@ export function resumen(s: Sincronizacion): string {
 }
 
 function GastosDelMes() {
-  const actual = hoy().slice(0, 7);
-  const [mes, setMes] = useState(actual);
+  const ultimoMes = useUltimoMes();
+  const [elegido, setElegido] = useState<string>();
+  const mes = elegido ?? ultimoMes;
   const gastos = useGastos(mes);
+  const actual = hoy().slice(0, 7);
   const meses = Array.from({ length: 4 }, (_, i) => sumarMeses(`${actual}-01`, -i).slice(0, 7));
+  if (mes && !meses.includes(mes)) meses.push(mes);
   return (
     <section className="hoja" aria-labelledby="titulo-gastos">
       <div className="titulo-y-enlace">
         <h2 id="titulo-gastos">En qué gastaste</h2>
         <label className="solo-lector" htmlFor="mes">Mes</label>
-        <select id="mes" value={mes} onChange={(e) => setMes(e.target.value)}>
+        <select id="mes" value={mes ?? actual} onChange={(e) => setElegido(e.target.value)}>
           {meses.map((m) => <option key={m} value={m}>{mesLargo(m)}</option>)}
         </select>
       </div>
       <Consulta consulta={gastos} que="los gastos">
         {(g) => g.categorias.length ? <Gastos gastos={g} /> : (
           <p className="vacio">
-            No hay gastos en {mesLargo(mes)}. Aquí solo entran los bancos que autorizaste para{' '}
+            No hay gastos en {mesLargo(g.mes)}. Aquí solo entran los bancos que autorizaste para{' '}
             <Link to="/bancos">recomendarte cómo ahorrar</Link>.
           </p>
         )}

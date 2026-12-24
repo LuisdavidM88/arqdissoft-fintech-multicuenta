@@ -2,7 +2,7 @@
   "expo": {
     "name": "Multicuenta",
     "slug": "multicuenta",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "scheme": "fintechmulticuenta",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

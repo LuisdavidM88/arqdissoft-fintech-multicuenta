@@ -41,7 +41,7 @@ La plataforma combina cuatro estilos. Cada uno responde a una parte del problema
 | **Cliente-servidor** | La web y el móvil muestran la información; las reglas y los datos están en el servidor | Dos aplicaciones con una misma API; ningún dato bancario queda guardado en el cliente | La entrada es un punto único de falla | El gateway no guarda estado y corre con varias réplicas detrás de un balanceador, que deja de usar la que falla |
 | **Microservicios** | Cuentas, consentimiento, alertas y recomendaciones son servicios separados, cada uno con su base de datos | Cada función escala y se despliega por separado; si cae una, las demás siguen | Más piezas que operar y datos repartidos entre servicios | Contenedores iguales para todos, integración continua, monitoreo con alertas, Circuit Breaker por servicio y copias locales de los permisos |
 | **Orientada a eventos** | Los movimientos nuevos, las alertas y los cambios de permisos viajan por RabbitMQ | Los servicios no se esperan entre sí; se agrega un consumidor sin tocar a quien publica | Los datos tardan un momento en coincidir, y un mensaje puede perderse o llegar dos veces | Bandeja de salida con confirmación, consumidores idempotentes y colas de mensajes fallidos |
-| **Sin servidor (funciones)** | Detectar movimientos inusuales y notificar | Código pequeño y sin estado, que solo trabaja cuando llega un mensaje; crece según la cola | Arranque en frío y dependencia de un proveedor | Spring Cloud Function separa la lógica del proveedor: hoy corre en un contenedor y puede pasar a una nube |
+| **Sin servidor (funciones)** | Detectar movimientos inusuales y notificar | Código pequeño y sin estado, que solo trabaja cuando llega un mensaje; crece según la cola | Arranque en frío y dependencia de un proveedor | Spring Cloud Function separa la lógica del proveedor: la función detectora responde igual en Docker y en el emulador oficial de AWS Lambda |
 
 **Alternativas descartadas**
 
@@ -63,6 +63,8 @@ La plataforma combina cuatro estilos. Cada uno responde a una parte del problema
 | Datos sensibles según la LOPDP | Permiso por banco y finalidad, cifrado con claves fuera de la aplicación y registro de accesos | `ms-consentimiento`, Vault y Keycloak |
 
 ## 5. Patrones aplicados
+
+![Estilos y patrones](diagramas/patrones.png)
 
 | Patrón | Dónde está | Qué resuelve |
 |---|---|---|
@@ -96,7 +98,7 @@ La Ley Orgánica de Protección de Datos Personales se publicó en el Registro O
 
 ## 7. Infraestructura y despliegue
 
-![Infraestructura y despliegue](diagramas/infraestructura.png)
+![Infraestructura](diagramas/infraestructura.png)
 
 Todo corre con Docker Compose: 21 contenedores con una réplica de cada servicio, o 25 con el balanceador y las réplicas. Cada contenedor está solo en las redes que necesita. Los servicios, las funciones y Vault no publican puertos: a la API solo se entra por el balanceador (8080). PostgreSQL, Redis, RabbitMQ y los simuladores sí publican el suyo para poder revisarlos durante el desarrollo; en un servidor esos puertos se cierran.
 
@@ -110,23 +112,40 @@ Todo corre con Docker Compose: 21 contenedores con una réplica de cada servicio
 | `externos` | Push, correo, la función notificadora, Keycloak y Alertmanager | Representa los proveedores de mensajería |
 | `monitoreo` | Prometheus, Alertmanager y Grafana. Prometheus está además en `aplicacion` y `datos`, para leer las métricas | Grafana y Alertmanager no llegan a los datos |
 
-El despliegue parte de un cambio en GitHub. GitHub Actions ejecuta las 254 pruebas y, si todas pasan, publica las 8 imágenes en Docker Hub con el commit del que salieron. `docker-compose.hub.yml` levanta la plataforma con esas imágenes, y con la etiqueta de otro commit se vuelve a una versión anterior.
+**Funciones tipo Lambda.** No guardan estado y solo trabajan cuando llega un mensaje. En la plataforma las activa RabbitMQ. La función detectora además se ejecuta en el emulador oficial de AWS Lambda con la misma imagen, sin RabbitMQ ni bases de datos (`herramientas/probar-lambda.ps1`), para comprobar que no depende de dónde corre. Para usarla en AWS faltaría conectar su cola como origen de eventos.
 
-## 8. Límites del entorno actual
+**Despliegue.**
+
+![Despliegue](diagramas/despliegue.png)
+
+Parte de un cambio en GitHub. GitHub Actions ejecuta las 254 pruebas y la función en Lambda y, si todo pasa, publica las 8 imágenes en Docker Hub con el commit del que salieron. Después despliega la plataforma completa en un equipo limpio con esas mismas imágenes y recorre el flujo de punta a punta. En el equipo de la demostración se despliega con un comando, porque GitHub no puede entrar a él: `herramientas/desplegar.ps1`. Con la etiqueta de otro commit se vuelve a una versión anterior.
+
+## 8. Mantenibilidad
+
+| Cambio | Qué se toca |
+|---|---|
+| Agregar un banco | Un adaptador nuevo, que el selector encuentra solo, y el nombre del banco en la lista de cuentas, de consentimiento, del contrato y de las aplicaciones. Alertas, recomendaciones, las funciones y el gateway no cambian |
+| Agregar un tipo de recomendación | Una clase de `EstrategiaRecomendacion` |
+| Cambiar la API | El contrato OpenAPI: si la web o el móvil no coinciden, la integración continua se detiene |
+| Cambiar un umbral | `application.yml` del servicio, sin tocar el código |
+| Cambiar una tabla | Una migración de Flyway, que se aplica sola al arrancar |
+| Volver atrás | La etiqueta `sha-…` de un cambio anterior en `desplegar.ps1` |
+
+## 9. Límites del entorno actual
 
 - Todo corre en un solo equipo con Docker Compose. El balanceador, RabbitMQ, PostgreSQL y Redis tienen un solo nodo, así que se recuperan de un reinicio pero no de la pérdida del equipo. En una nube, el balanceador y los datos serían servicios administrados con réplicas en más de una zona.
 - Los bancos y el servicio de push son simulaciones, y los correos llegan a una bandeja de prueba.
 - Las llamadas internas y las de los bancos simulados van por HTTP. Fuera de este entorno, la entrada y los bancos usan HTTPS, como se indica en los diagramas.
 
-## 9. Dónde está cada parte
+## 10. Dónde está cada parte
 
 | Parte | Dónde |
 |---|---|
 | Aplicaciones | [`aplicaciones/web`](../aplicaciones/web), [`aplicaciones/movil`](../aplicaciones/movil) y [`services`](../services) |
-| Capas de datos en Docker | PostgreSQL, Redis y RabbitMQ en [`docker-compose.yml`](../docker-compose.yml) |
-| Funciones tipo Lambda y gestor de colas | [`funciones`](../funciones) e [`infra/rabbitmq`](../infra/rabbitmq) |
+| Capas de datos en Docker | PostgreSQL, Redis, RabbitMQ y Vault en [`docker-compose.yml`](../docker-compose.yml) |
+| Funciones tipo Lambda y gestor de colas | [`funciones`](../funciones), la prueba en AWS Lambda en [`probar-lambda.ps1`](../herramientas/probar-lambda.ps1) e [`infra/rabbitmq`](../infra/rabbitmq) |
 | API Gateway y su documentación | [`services/api-gateway`](../services/api-gateway) y [Swagger Hub](https://app.swaggerhub.com/apis-docs/udla-3d2/fintech-multicuenta/1.0.0) |
-| Blueprint e infraestructura | [`docs/diagramas`](diagramas) |
+| Blueprint, patrones, infraestructura y despliegue | [`docs/diagramas`](diagramas) |
 | Modelo C4 | IcePanel: [contexto](https://s.icepanel.io/NB1pZ0su9uGM7r/A8Um), [contenedores](https://s.icepanel.io/NB1pZ0su9uGM7r/HnJk) y componentes, enlazados al inicio |
 | Réplicas y balanceador | [`docker-compose.escala.yml`](../docker-compose.escala.yml) e [`infra/balanceador`](../infra/balanceador) |
 | Integración continua y despliegue | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), imágenes en [Docker Hub](https://hub.docker.com/u/owsla2014) y [`docker-compose.hub.yml`](../docker-compose.hub.yml) |

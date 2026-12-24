@@ -1,6 +1,6 @@
 # Análisis de atributos de calidad
 
-La consigna pide analizar caché, balanceo, indexación, redundancia, disponibilidad, concurrencia, latencia, costo y escalabilidad. Para cada uno se explica qué se decidió, qué se comprobó y hasta dónde llega. Las cifras de carga salen de las [pruebas con k6](pruebas-de-carga.md) y se pueden repetir con los scripts de `herramientas`.
+La consigna pide analizar caché, balanceo, indexación, redundancia, disponibilidad, concurrencia, latencia, costo y proyección, y rendimiento y escalabilidad. Para cada uno se explica qué se decidió, qué se comprobó y hasta dónde llega. Las cifras de carga salen de las [pruebas con k6](pruebas-de-carga.md) y se pueden repetir con los scripts de `herramientas`.
 
 ## Resumen
 
@@ -13,8 +13,8 @@ La consigna pide analizar caché, balanceo, indexación, redundancia, disponibil
 | Disponibilidad | Circuit Breaker, último saldo guardado, eventos en espera y reintento en otra réplica | 0 fallas de 16.565 peticiones con dos réplicas apagadas | Todo está en un mismo equipo |
 | Concurrencia | Límite por usuario, cupo por servicio y reparto de filas con `SKIP LOCKED` | 80 usuarios a la vez sin rechazos ni alertas repetidas | El cupo es de 200 peticiones por servicio |
 | Latencia | Meta: El 95 % de las consultas en menos de 1 segundo | 91 ms con dos réplicas y 661 ms con una | Medido en un computador, no en un servidor |
-| Costo | Software libre, imágenes públicas y solo tres piezas replicadas | 25 contenedores en 5,3 GB de memoria | En la nube cada réplica cuesta entre 11,83 y 39,42 USD al mes |
-| Escalabilidad | Cada servicio crece sin tocar a los demás | Recomendaciones pasó de dos a tres réplicas sin reiniciar nada | PostgreSQL crece en vertical |
+| Costo y proyección | Software libre y solo tres piezas replicadas; la nube, por etapas | 0 USD hoy; de 0,13 a 0,01 USD por usuario al crecer | Estimación con precios de lista y supuestos de uso |
+| Rendimiento y escalabilidad | Cada servicio crece sin tocar a los demás | 386 peticiones por segundo con dos réplicas; recomendaciones pasó de dos a tres sin reiniciar nada | PostgreSQL crece en vertical |
 
 ## Caché
 
@@ -86,7 +86,7 @@ La meta es que el 95 % de las consultas termine en menos de 1 segundo, y es la m
 
 Lo que más la reduce es no esperar: los saldos salen de la caché, la sincronización responde 202 y sigue por colas, y las llamadas a los bancos se cortan a los 3 segundos.
 
-## Costo
+## Costo y proyección
 
 Hoy la plataforma cuesta 0 USD: usa software libre, GitHub Actions en un repositorio público y Docker Hub gratuito, y sus 25 contenedores caben en 5,3 GB de memoria. Para estimar la nube se usaron los precios de Azure en la región East US, con un mes de 730 horas y sin restar la parte gratuita ([Azure Retail Prices](https://prices.azure.com/api/retail/prices), consultado el 23 de diciembre de 2026).
 
@@ -99,7 +99,29 @@ Hoy la plataforma cuesta 0 USD: usa software libre, GitHub Actions en un reposit
 
 Las tres réplicas adicionales costarían entre 35,48 y 118,26 USD al mes. Replicar también cuentas y consentimiento sumaría entre 23,65 y 78,84 USD sin una mejora que las pruebas muestren, y por eso no se replicaron. Para empezar conviene el servidor único, que es más barato y ya está probado. Los servicios administrados se justifican cuando haga falta una segunda zona, y en ese caso PostgreSQL debe pasar a un nivel superior, porque el B1ms no admite redundancia entre zonas ([Microsoft](https://learn.microsoft.com/azure/reliability/reliability-postgresql-flexible-server)).
 
-## Escalabilidad
+**Proyección.** El costo se calculó para tres tamaños. Se supone que cada usuario abre la aplicación tres veces al día, que cada apertura hace cinco consultas (como en la prueba de carga), que la quinta parte del día se concentra en una hora y que cada persona tiene 60 movimientos al mes entre sus bancos. El espacio se midió llenando las tablas reales: un millón de movimientos ocupa 325 MB en cuentas y 292 MB en recomendaciones, contando los índices.
+
+| | 1.000 usuarios | 10.000 usuarios | 100.000 usuarios |
+|---|---:|---:|---:|
+| Peticiones por segundo en la hora pico | 0,8 | 8,3 | 83,3 |
+| Movimientos nuevos al mes | 60.000 | 600.000 | 6.000.000 |
+| Datos al cabo de un año | 0,3 GB | 2,8 GB | 28 GB |
+| Aplicaciones | Un servidor B4ms con disco de 128 GB | 13 unidades en Container Apps | 22 unidades en Container Apps |
+| PostgreSQL | En el mismo servidor | 2 vCPU, con copia en otra zona | 4 vCPU, con copia en otra zona |
+| Redis | En el mismo servidor | B0, dos nodos | B1, dos nodos |
+| **USD al mes** | **130,78** | **446 a 805** | **859 a 1.466** |
+| USD por usuario al mes | 0,13 | 0,04 a 0,08 | 0,01 |
+
+Una unidad son 0,5 vCPU y 1 GiB. Las 13 son dos réplicas de gateway, alertas y recomendaciones, una de cuentas y otra de consentimiento, la web, RabbitMQ, Vault y Keycloak, que usa dos. Las 22 agregan la tercera réplica de las tres primeras, la segunda de cuentas, consentimiento y Keycloak, y dos nodos más de RabbitMQ. Precios de lista por hora: PostgreSQL Ddsv5 de 2 y 4 vCPU, 0,178 y 0,356; Redis B0 y B1, 0,016 y 0,032; disco E10, 9,60 al mes; peticiones de Container Apps, 0,40 por millón. La copia de PostgreSQL se cobra igual que la base principal.
+
+- **Lo que crece primero son los datos y no las peticiones.** Con 100.000 usuarios la hora pico tendría unas 83 peticiones por segundo, y dos réplicas atendieron 386 en la prueba. En cambio se guardarían 28 GB por año, así que el siguiente gasto importante es PostgreSQL.
+- **Pasar del servidor único a la nube administrada se justifica por disponibilidad.** Un servidor aguanta más de 1.000 usuarios, pero si se apaga se detiene todo.
+- **Las funciones casi no pesan.** En AWS Lambda un millón de movimientos costaría unos 0,27 USD: 0,20 por las invocaciones y el resto por 4 ms con 1 GB de memoria ([tarifa de AWS Lambda](https://aws.amazon.com/lambda/pricing/)). Con 100.000 usuarios serían 1,60 USD al mes.
+
+## Rendimiento y escalabilidad
+
+Con dos réplicas la plataforma atendió 386 peticiones por segundo y con una 334, un 16 % más. No es el doble porque los 80 usuarios de la prueba esperan un segundo entre consulta y consulta, así que lo máximo que podían pedir eran unas 400 por segundo. Donde sí se nota la segunda réplica es en las respuestas más lentas, que bajan de 661 a 91 ms.
+
 
 Alertas y recomendaciones tienen su propio servicio, base y colas. Con un comando, recomendaciones pasó de dos a tres réplicas mientras alertas y el gateway seguían con dos; el balanceador encontró la nueva sin reiniciarse y las tres atendieron 10 consultas cada una. Las funciones crecen según la cola, porque cada mensaje lo toma un solo consumidor. La alerta `ColaAcumulada` avisa cuando hay más de 100 mensajes en espera, que es la señal para agregar réplicas.
 

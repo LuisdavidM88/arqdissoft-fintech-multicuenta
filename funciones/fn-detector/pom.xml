@@ -13,7 +13,7 @@
 
     <groupId>ec.udla.fintech</groupId>
     <artifactId>fn-detector</artifactId>
-    <version>0.1.0</version>
+    <version>0.2.0</version>
     <name>fn-detector</name>
     <description>Función detectora de movimientos inusuales (Spring Cloud Function, tipo Lambda)</description>
 

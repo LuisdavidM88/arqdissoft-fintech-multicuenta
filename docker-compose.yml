@@ -246,7 +246,7 @@ services:
   # Funciones tipo Lambda (Spring Cloud Function): sin estado, disparadas por RabbitMQ o por HTTP
   fn-detector:
     build: ./funciones/fn-detector
-    image: fintech-multicuenta/fn-detector:0.1.0
+    image: fintech-multicuenta/fn-detector:0.2.0
     container_name: fm-fn-detector
     restart: unless-stopped
     environment:
@@ -257,6 +257,23 @@ services:
       rabbitmq:
         condition: service_healthy
     networks: [datos]
+
+  # La misma función detectora en el emulador oficial de AWS Lambda, sin acceso a RabbitMQ ni a las bases.
+  # Solo arranca con: docker compose --profile lambda up fn-detector-lambda   (la prueba: herramientas/probar-lambda.ps1)
+  fn-detector-lambda:
+    build:
+      context: ./funciones/fn-detector
+      target: emulador
+    image: fintech-multicuenta/fn-detector-lambda:0.2.0
+    container_name: fm-fn-detector-lambda
+    profiles: [lambda]
+    environment:
+      AWS_LAMBDA_FUNCTION_NAME: fn-detector
+      AWS_LAMBDA_FUNCTION_MEMORY_SIZE: "1024"
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:9000:8080"
+    networks: [publica]
 
   fn-notificador:
     build: ./funciones/fn-notificador
@@ -383,7 +400,7 @@ services:
   # Aplicación web (React). Son archivos estáticos: el navegador habla directamente con el API Gateway
   web:
     build: ./aplicaciones/web
-    image: fintech-multicuenta/web:0.2.0
+    image: fintech-multicuenta/web:0.2.1
     container_name: fm-web
     restart: unless-stopped
     environment:
@@ -395,7 +412,7 @@ services:
   # Servidor de Expo para abrir la aplicación móvil en un teléfono. Solo arranca con: docker compose --profile movil up
   movil:
     build: ./aplicaciones/movil
-    image: fintech-multicuenta/movil:0.1.0
+    image: fintech-multicuenta/movil:0.1.1
     container_name: fm-movil
     profiles: [movil]
     environment:
