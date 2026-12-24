@@ -1,6 +1,6 @@
 # Arquitectura de la Plataforma Fintech Multicuenta
 
-Este documento explica qué problema resuelve la plataforma, hasta dónde llega y por qué se construyó así. Los diagramas están en IcePanel: [Contexto](https://s.icepanel.io/NB1pZ0su9uGM7r/A8Um), [Contenedores](https://s.icepanel.io/NB1pZ0su9uGM7r/HnJk) y los componentes de los servicios de [cuentas](https://s.icepanel.io/NB1pZ0su9uGM7r/DWme), [consentimiento](https://s.icepanel.io/NB1pZ0su9uGM7r/G8Nz), [alertas](https://s.icepanel.io/NB1pZ0su9uGM7r/3Tvl) y [recomendaciones](https://s.icepanel.io/NB1pZ0su9uGM7r/O9Kg). La API está en [SwaggerHub](https://app.swaggerhub.com/apis-docs/udla-3d2/fintech-multicuenta/1.0.0).
+Este documento explica qué problema resuelve la plataforma, hasta dónde llega y por qué se construyó así. El modelo C4 está en IcePanel: [Contexto](https://s.icepanel.io/NB1pZ0su9uGM7r/A8Um), [Contenedores](https://s.icepanel.io/NB1pZ0su9uGM7r/HnJk) y los componentes de los servicios de [cuentas](https://s.icepanel.io/NB1pZ0su9uGM7r/DWme), [consentimiento](https://s.icepanel.io/NB1pZ0su9uGM7r/G8Nz), [alertas](https://s.icepanel.io/NB1pZ0su9uGM7r/3Tvl) y [recomendaciones](https://s.icepanel.io/NB1pZ0su9uGM7r/O9Kg). La API está en [SwaggerHub](https://app.swaggerhub.com/apis-docs/udla-3d2/fintech-multicuenta/1.0.0). El blueprint, la infraestructura y una versión para imprimir de los niveles 1, 2 y 3 están en [`docs/diagramas`](diagramas), en draw.io y en imagen.
 
 ## 1. Problema
 
@@ -27,6 +27,10 @@ La plataforma reúne esas cuentas en una sola interfaz, web y móvil. La dificul
 | Web | React | HTTPS y JSON hacia el API Gateway, con inicio de sesión en Keycloak | Contenedor `web` |
 | Móvil | React Native con Expo | La misma API y el mismo inicio de sesión, más avisos en el teléfono | Se compila para iOS y Android |
 | Servicios | Spring Boot: el API Gateway, cuatro microservicios y dos funciones | API pública documentada en Swagger Hub y eventos por RabbitMQ | Un contenedor por pieza |
+
+**Blueprint.** Muestra las piezas por capa, qué se desarrolló, qué software se reutilizó y qué sistemas son de otras instituciones, con las decisiones que las explican.
+
+![Blueprint de arquitectura](diagramas/blueprint.png)
 
 ## 3. Estilos de arquitectura
 
@@ -90,13 +94,31 @@ La Ley Orgánica de Protección de Datos Personales se publicó en el Registro O
 | Acceso, rectificación, eliminación y portabilidad | 13, 14, 15 y 17 | Rutas `/v1/titular`, disponibles en la web y en el móvil |
 | Responsabilidad demostrada | 10, literal k | Auditoría que solo permite agregar registros; el titular puede ver quién consultó sus datos |
 
-## 7. Límites del entorno actual
+## 7. Infraestructura y despliegue
+
+![Infraestructura y despliegue](diagramas/infraestructura.png)
+
+Todo corre con Docker Compose: 21 contenedores con una réplica de cada servicio, o 25 con el balanceador y las réplicas. Cada contenedor está solo en las redes que necesita. Los servicios, las funciones y Vault no publican puertos: a la API solo se entra por el balanceador (8080). PostgreSQL, Redis, RabbitMQ y los simuladores sí publican el suyo para poder revisarlos durante el desarrollo; en un servidor esos puertos se cierran.
+
+| Red | Quiénes están | Para qué se separa |
+|---|---|---|
+| `publica` | Sitio web | Entrega archivos; no llega a ningún servicio interno |
+| `aplicacion` | Balanceador, gateway, los cuatro servicios, Keycloak y Redis | Peticiones entre servicios |
+| `datos` | PostgreSQL, Redis, RabbitMQ, los servicios, las funciones y Keycloak | El gateway y el balanceador no llegan a las bases |
+| `secretos` | Vault y cuentas | Solo cuentas puede cifrar y descifrar |
+| `bancos` | Los tres bancos simulados y cuentas | Representa la salida a Internet |
+| `externos` | Push, correo, la función notificadora, Keycloak y Alertmanager | Representa los proveedores de mensajería |
+| `monitoreo` | Prometheus, Alertmanager y Grafana. Prometheus está además en `aplicacion` y `datos`, para leer las métricas | Grafana y Alertmanager no llegan a los datos |
+
+El despliegue parte de un cambio en GitHub. GitHub Actions ejecuta las 254 pruebas y, si todas pasan, publica las 8 imágenes en Docker Hub con el commit del que salieron. `docker-compose.hub.yml` levanta la plataforma con esas imágenes, y con la etiqueta de otro commit se vuelve a una versión anterior.
+
+## 8. Límites del entorno actual
 
 - Todo corre en un solo equipo con Docker Compose. El balanceador, RabbitMQ, PostgreSQL y Redis tienen un solo nodo, así que se recuperan de un reinicio pero no de la pérdida del equipo. En una nube, el balanceador y los datos serían servicios administrados con réplicas en más de una zona.
 - Los bancos y el servicio de push son simulaciones, y los correos llegan a una bandeja de prueba.
 - Las llamadas internas y las de los bancos simulados van por HTTP. Fuera de este entorno, la entrada y los bancos usan HTTPS, como se indica en los diagramas.
 
-## 8. Dónde está cada parte
+## 9. Dónde está cada parte
 
 | Parte | Dónde |
 |---|---|
@@ -104,8 +126,10 @@ La Ley Orgánica de Protección de Datos Personales se publicó en el Registro O
 | Capas de datos en Docker | PostgreSQL, Redis y RabbitMQ en [`docker-compose.yml`](../docker-compose.yml) |
 | Funciones tipo Lambda y gestor de colas | [`funciones`](../funciones) e [`infra/rabbitmq`](../infra/rabbitmq) |
 | API Gateway y su documentación | [`services/api-gateway`](../services/api-gateway) y [Swagger Hub](https://app.swaggerhub.com/apis-docs/udla-3d2/fintech-multicuenta/1.0.0) |
+| Blueprint e infraestructura | [`docs/diagramas`](diagramas) |
 | Modelo C4 | IcePanel: [contexto](https://s.icepanel.io/NB1pZ0su9uGM7r/A8Um), [contenedores](https://s.icepanel.io/NB1pZ0su9uGM7r/HnJk) y componentes, enlazados al inicio |
 | Réplicas y balanceador | [`docker-compose.escala.yml`](../docker-compose.escala.yml) e [`infra/balanceador`](../infra/balanceador) |
-| Integración continua | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), con las imágenes en [Docker Hub](https://hub.docker.com/u/owsla2014) |
+| Integración continua y despliegue | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), imágenes en [Docker Hub](https://hub.docker.com/u/owsla2014) y [`docker-compose.hub.yml`](../docker-compose.hub.yml) |
 | Monitoreo | [`infra/monitoreo`](../infra/monitoreo) |
+| Análisis de los nueve atributos | [Atributos de calidad](atributos-de-calidad.md) |
 | Resultados medidos | [Pruebas de carga](pruebas-de-carga.md) |
