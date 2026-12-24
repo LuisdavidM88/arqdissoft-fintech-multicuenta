@@ -13,7 +13,7 @@
 
     <groupId>ec.udla.fintech</groupId>
     <artifactId>api-gateway</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
     <name>api-gateway</name>
     <description>API Gateway: punto de entrada único, valida el token de Keycloak, limita las peticiones y enruta</description>
 
@@ -44,6 +44,10 @@
         <dependency>
             <groupId>org.springframework.cloud</groupId>
             <artifactId>spring-cloud-starter-circuitbreaker-reactor-resilience4j</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-bulkhead</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
