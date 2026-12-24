@@ -5,6 +5,7 @@ import type {
   Alerta, BancoId, Consentimiento, DatosTitular, GastosMes, PaginaMovimientos, Recomendacion,
   RegistroAuditoria, Regla, ReglaCrear, ResumenCuentas, Sincronizacion, Solicitud,
 } from './tipos';
+import { hoy } from '../textos';
 
 export function crearClienteConsultas() {
   return new QueryClient({
@@ -41,6 +42,9 @@ export interface FiltroMovimientos {
 
 const pedirMovimientos = (consulta: FiltroMovimientos & { pagina: number; tamanoPagina: number }) =>
   pedir<PaginaMovimientos>('/v1/movimientos', { consulta: { ...consulta } });
+
+/** Los que caben en la libreta. */
+export const RECIENTES = 6;
 
 export const useUltimosMovimientos = (cuantos: number) =>
   useQuery({
@@ -136,10 +140,19 @@ export function useResponderRecomendacion() {
   });
 }
 
-export const useGastos = (mes: string) =>
+/** Mes del último movimiento: los primeros días de un mes nuevo todavía no hay gastos que mostrar. Sin valor mientras carga. */
+export function useUltimoMes(): string | undefined {
+  const { data, isPending, failureCount } = useUltimosMovimientos(RECIENTES);
+  if (isPending && failureCount === 0) return undefined;
+  const ultimo = data?.elementos[0];
+  return hoy(ultimo && new Date(ultimo.fecha)).slice(0, 7);
+}
+
+export const useGastos = (mes: string | undefined) =>
   useQuery({
     queryKey: ['gastos', mes],
     queryFn: () => pedir<GastosMes>('/v1/tablero/gastos', { consulta: { mes } }),
+    enabled: mes !== undefined,
     placeholderData: (anterior) => anterior,
   });
 
