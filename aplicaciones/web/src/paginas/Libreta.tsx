@@ -11,7 +11,7 @@ import { Consulta } from '../componentes/Consulta';
 import { Gastos } from '../componentes/Gastos';
 import { Renglones } from '../componentes/Renglones';
 import type { Sesion } from '../sesion/useSesion';
-import { dolares, fechaYHora, hoy, mesLargo, NOMBRE_BANCO, nombreCuenta, soloHora, sumarMeses } from '../textos';
+import { conSigno, dolares, fechaYHora, hoy, mesLargo, NOMBRE_BANCO, nombreCuenta, soloHora, sumarMeses } from '../textos';
 
 export function Libreta({ sesion }: { sesion: Sesion }) {
   const cuentas = useCuentas();
@@ -57,6 +57,7 @@ function LibretaAbierta({ cuentas, total }: { cuentas: Cuenta[]; total: number }
       <div className="pagina-izquierda">
         <h1 id="titulo-libreta">Tienes en total</h1>
         <p className="saldo-total">{dolares(total)}</p>
+        <SinRevisar />
         <ul className="cuentas">
           {cuentas.map((c) => (
             <li key={c.id}>
@@ -90,6 +91,23 @@ function LibretaAbierta({ cuentas, total }: { cuentas: Cuenta[]; total: number }
         </Consulta>
       </div>
     </section>
+  );
+}
+
+/** Lo urgente va junto al total: sin esto, un movimiento inusual solo se notaría en el número del menú. */
+function SinRevisar() {
+  const nuevas = useAlertas().data?.filter((a) => !a.leida) ?? [];
+  if (nuevas.length === 0) return null;
+  const [ultima] = nuevas;
+  const cual = `${ultima.comercio ? `${ultima.comercio}, ` : ''}${dolares(ultima.importe.monto)} en el ${NOMBRE_BANCO[ultima.bancoId]}`;
+  return (
+    <Link className="sin-revisar" to="/alertas">
+      <span>
+        <strong>{nuevas.length === 1 ? 'Tienes 1 movimiento por revisar' : `Tienes ${nuevas.length} movimientos por revisar`}</strong>{' '}
+        <span className="sin-revisar-cual">{nuevas.length > 1 ? `El último: ${cual}` : cual}</span>
+      </span>{' '}
+      <span className="sin-revisar-ir">Revisar</span>
+    </Link>
   );
 }
 
@@ -145,8 +163,8 @@ function Ahorro() {
               {lista.map((r) => (
                 <li key={r.id}>
                   <div>
-                    <h3>{r.titulo}</h3>
-                    <p>{r.descripcion}</p>
+                    <h3>{conSigno(r.titulo)}</h3>
+                    <p>{conSigno(r.descripcion)}</p>
                     {r.estado === 'ACEPTADA'
                       ? <p className="hecha">La vas a hacer</p>
                       : (

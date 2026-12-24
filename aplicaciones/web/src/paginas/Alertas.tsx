@@ -47,6 +47,7 @@ function UnaAlerta({ alerta, nombre }: { alerta: Alerta; nombre: string }) {
       onSuccess: () => mensaje && avisar(mensaje),
       onError: (e) => avisar(mensajeDe(e), 'error'),
     });
+  const esMio = () => enviar({ leida: true, reconocida: true }, 'Listo, no volveremos a marcar ese comercio como nuevo.');
   return (
     <li className={`hoja alerta ${alerta.reconocida ? '' : 'alerta-abierta'}`}>
       <div className="alerta-cabeza">
@@ -55,21 +56,27 @@ function UnaAlerta({ alerta, nombre }: { alerta: Alerta; nombre: string }) {
       </div>
       <p className="alerta-donde"><Banco id={alerta.bancoId} /> <time dateTime={alerta.fechaMovimiento}>{fechaYHora(alerta.fechaMovimiento)}</time></p>
       <ul className="senales">{senales(alerta.motivo).map((s) => <li key={s}>{s}</li>)}</ul>
-      {alerta.reconocida ? <p className="hecha">Confirmaste que es tuyo</p> : (
+      {alerta.reconocida && <p className="hecha">Confirmaste que es tuyo</p>}
+      {!alerta.reconocida && !noEsMio && (
         <>
+          {/* El servicio guarda si la alerta se leyó y si se reconoció: leída y sin reconocer es todo lo que se puede afirmar */}
+          {alerta.leida && <p><strong>La viste, pero no confirmaste que sea tuyo</strong></p>}
           <div className="acciones acciones-chicas">
-            <button type="button" className="boton" disabled={cambiar.isPending}
-              onClick={() => enviar({ leida: true, reconocida: true }, 'Listo, no volveremos a marcar ese comercio como nuevo.')}>Es mío</button>
+            <button type="button" className="boton" disabled={cambiar.isPending} onClick={esMio}>Es mío</button>
             <button type="button" className="boton boton-claro" onClick={() => { setNoEsMio(true); if (!alerta.leida) enviar({ leida: true }); }}>No lo reconozco</button>
             {!alerta.leida && <button type="button" className="enlace" disabled={cambiar.isPending} onClick={() => enviar({ leida: true })}>Marcar como leída</button>}
           </div>
-          {noEsMio && (
-            <p className="consejo" role="status">
-              Llama ahora a tu banco con el número que aparece en tu tarjeta y pide bloquear la cuenta. Desde aquí solo se
-              consultan tus datos: no se pueden hacer ni detener pagos.
-            </p>
-          )}
         </>
+      )}
+      {!alerta.reconocida && noEsMio && (
+        <div className="consejo" role="status">
+          <p><strong className="no-es-mio">Marcaste que no lo reconoces</strong></p>
+          <p>
+            Llama ahora a tu banco con el número que aparece en tu tarjeta y pide bloquear la cuenta. Desde aquí solo se
+            consultan tus datos: no se pueden hacer ni detener pagos.
+          </p>
+          <button type="button" className="enlace" disabled={cambiar.isPending} onClick={esMio}>Me equivoqué, sí es mío</button>
+        </div>
       )}
     </li>
   );
