@@ -31,17 +31,17 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
 | [`services/ms-alertas`](services/ms-alertas) | Servicio de alertas: reglas del usuario, bandeja de alertas y dispositivos |
 | [`services/ms-recomendaciones`](services/ms-recomendaciones) | Servicio de recomendaciones: gastos por categoría y recomendaciones de ahorro |
-| [`funciones/fn-detector`](funciones/fn-detector) | Función tipo Lambda que detecta movimientos inusuales |
+| [`funciones/fn-detector`](funciones/fn-detector) | Función tipo Lambda que detecta movimientos inusuales; también corre en AWS Lambda |
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas, probar el monitoreo, probar las réplicas, medir la plataforma con carga, medir los índices y desplegar las imágenes publicadas |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas, probar el monitoreo, probar las réplicas, medir la plataforma con carga, medir los índices, invocar la función detectora en AWS Lambda y desplegar las imágenes publicadas |
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
-| [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
+| [`.github/workflows`](.github/workflows/ci.yml) | Integración y despliegue continuo: pruebas de cada pieza, imágenes Docker y despliegue de prueba en cada cambio |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Problema, alcance, estilos, decisiones, patrones y LOPDP |
-| [`docs/diagramas`](docs/diagramas) | Blueprint y diagrama de infraestructura, en draw.io y en imagen |
-| [`docs/atributos-de-calidad.md`](docs/atributos-de-calidad.md) | Caché, balanceo, indexación, redundancia, disponibilidad, concurrencia, latencia, costo y escalabilidad |
+| [`docs/diagramas`](docs/diagramas) | Blueprint, estilos y patrones, infraestructura, despliegue y C4, en draw.io y en imagen |
+| [`docs/atributos-de-calidad.md`](docs/atributos-de-calidad.md) | Caché, balanceo, indexación, redundancia, disponibilidad, concurrencia, latencia, costo y proyección, rendimiento y escalabilidad |
 | [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md) | Cómo se midió la plataforma, resultados y conclusiones |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
@@ -189,7 +189,7 @@ Esquema en Flyway (`fm_consentimiento`): `perfil_titular`, `consentimiento`, `so
 
 ## Funciones tipo Lambda (`funciones/`)
 
-Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógica es un solo `Function` o `Consumer` sin estado. Spring Cloud Stream lo conecta a RabbitMQ como disparador y `spring-cloud-function-web` lo expone también por HTTP, igual que un disparador HTTP de AWS Lambda; al agregar el adaptador de AWS, la misma lógica se despliega en Lambda sin reescribirla. Usan las colas que ya existen en `definitions.json` y, tras tres intentos fallidos, RabbitMQ deja el mensaje en su cola `.dlq`.
+Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógica es un solo `Function` o `Consumer` sin estado. Spring Cloud Stream lo conecta a RabbitMQ como disparador y `spring-cloud-function-web` lo expone también por HTTP. Usan las colas que ya existen en `definitions.json` y, tras tres intentos fallidos, RabbitMQ deja el mensaje en su cola `.dlq`.
 
 **Función detectora (`fn-detector`, puerto 8084).** Recibe cada `MovimientoNuevo` de `detector.movimiento-nuevo` y, si es inusual, publica `MovimientoInusual` en `fm.alertas`. Solo analiza débitos y compara con el contexto de gasto que trae el evento, sin consultar bases de datos:
 
@@ -200,6 +200,14 @@ Las dos funciones usan Spring Cloud Function 4.3 (Spring Cloud 2025.0): la lógi
 | `MONTO_ELEVADO` | El débito es de 1.000 USD o más, aunque no haya historial |
 
 El `idEvento` de salida se deriva del de entrada, así un reintento produce el mismo evento y el servicio de alertas lo descarta. También se invoca por HTTP dentro de la red interna: `POST http://fn-detector:8084/evaluarMovimiento` con un `MovimientoNuevo` responde `{"inusual": true|false, "evento": ...}` sin publicar nada.
+
+**En AWS Lambda.** La imagen de la función detectora sirve sin cambios en Lambda: si encuentra la Runtime API de Lambda (`EjecucionLambda.java`) le pide los eventos a ella y no se conecta a RabbitMQ. Se comprueba con el [emulador oficial de AWS](https://github.com/aws/aws-lambda-runtime-interface-emulator), sin necesidad de una cuenta, y la integración continua lo repite en cada cambio:
+
+```
+.\herramientas\probar-lambda.ps1
+```
+
+El script invoca la función como lo hace la nube, comprueba que decide igual que en Docker y mide el arranque en frío. Para usarla en AWS faltaría conectar su cola como origen de eventos.
 
 **Función notificadora (`fn-notificador`, puerto 8085).** Recibe `AlertaCreada` de `notificador.alerta-creada` y la entrega por los canales que eligió el usuario: push con la API de Expo (que entrega por FCM y APNs) y correo por SMTP. El evento trae los tokens push pero no el correo: la función lo pide al servicio de consentimiento (`GET /internal/v1/titulares/{id}/contacto`), que solo devuelve nombre y correo y registra la consulta en la auditoría del titular. Los canales son independientes: si falla el push igual sale el correo; solo si fallan todos se reintenta. En el entorno local el push va a `mensajeria-push` (WireMock, :8095) y el correo a Mailpit (bandeja en http://localhost:8025).
 
@@ -382,14 +390,15 @@ Para volver a una réplica de cada servicio: `docker compose up -d --remove-orph
 
 Los resultados y lo que se aprendió de ellos están en [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md).
 
-## Integración continua (GitHub Actions)
+## Integración y despliegue continuo (GitHub Actions)
 
 `.github/workflows/ci.yml` se ejecuta en cada cambio de `main` y en cada *pull request*:
 
-1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se validan los archivos de `docker-compose` y el balanceador, y se prueban las alertas del monitoreo.
+1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se validan los archivos de `docker-compose` y el balanceador, se prueban las alertas del monitoreo y se invoca la función detectora en el emulador de AWS Lambda.
 2. **Imágenes**: solo si todo lo anterior pasa, se construye la imagen de cada servicio, función y de la web.
 3. **Publicación** (solo en `main`): las imágenes se suben a Docker Hub como `<usuario>/fintech-<pieza>` con tres etiquetas: su versión, el commit del que salieron (`sha-…`), que sirve para volver a una versión anterior, y `latest`.
-4. **Despliegue**: `docker-compose.hub.yml` levanta la plataforma con esas imágenes.
+4. **Despliegue de prueba**: en un equipo limpio, `herramientas/desplegar.ps1` levanta la plataforma completa con las imágenes recién publicadas y `herramientas/probar-flujo-completo.ps1` la recorre de punta a punta. Si algo falla, el cambio queda marcado en rojo.
+5. **Despliegue en el equipo de la demostración**: se lanza con el mismo `desplegar.ps1`, porque GitHub no puede entrar a un computador personal.
 
 Para activar la publicación:
 
