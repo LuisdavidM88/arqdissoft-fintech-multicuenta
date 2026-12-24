@@ -104,6 +104,32 @@ function LeerToken([string]$Token) {
     return [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($parte)) | ConvertFrom-Json
 }
 
+# Réplicas (docker-compose.escala.yml). El balanceador publica cuántas de cada grupo están sanas
+$RAIZ = Split-Path $PSScriptRoot
+$COMPOSE = 'compose', '-f', "$RAIZ/docker-compose.yml", '-f', "$RAIZ/docker-compose.escala.yml"
+$URL_BALANCEADOR = 'http://localhost:8404'
+function Replicas([string]$Servicio) {
+    return @(docker ps --filter 'label=com.docker.compose.project=fintech-multicuenta' --filter "label=com.docker.compose.service=$Servicio" --format '{{.Names}}' | Sort-Object)
+}
+function Sanas([string]$Grupo) {
+    $texto = (Llamar GET "$URL_BALANCEADOR/metrics").Texto
+    if ($texto -match "haproxy_backend_active_servers\{proxy=`"$Grupo`"\} (\d+)") { return [int]$Matches[1] }
+    return 0
+}
+function TodasSanas([int]$Cuantas) { return ((Sanas 'gateway') -eq $Cuantas) -and ((Sanas 'alertas') -eq $Cuantas) -and ((Sanas 'recomendaciones') -eq $Cuantas) }
+# Respuestas que dio cada réplica de un grupo desde que arrancó el balanceador
+function Atendidas([string]$Grupo) {
+    $cuenta = @{}
+    foreach ($m in [regex]::Matches((Llamar GET "$URL_BALANCEADOR/metrics").Texto, "haproxy_server_http_responses_total\{proxy=`"$Grupo`",server=`"([^`"]+)`",code=`"2xx`"\} (\d+)")) { $cuenta[$m.Groups[1].Value] = [int]$m.Groups[2].Value }
+    return $cuenta
+}
+# Cambia cuántas réplicas hay de cada servicio sin tocar las que ya están: Escalar @{ 'ms-alertas' = 3 }
+function Escalar([hashtable]$Cuantas) {
+    $escala = @(); foreach ($s in $Cuantas.Keys) { $escala += '--scale'; $escala += "$s=$($Cuantas[$s])" }
+    $servicios = @($Cuantas.Keys)
+    docker @COMPOSE up -d --no-recreate --no-deps --wait --wait-timeout 240 @escala @servicios 2>$null | Out-Null
+}
+
 function Resumen([datetime]$Inicio) {
     $segundos = [math]::Round(((Get-Date) - $Inicio).TotalSeconds, 1)
     Write-Host ''
