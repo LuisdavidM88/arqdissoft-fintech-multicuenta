@@ -1,0 +1,44 @@
+# Despliegue con las imágenes que la integración continua probó y publicó en Docker Hub: no compila nada en el equipo.
+#   Levantar:            docker compose -f docker-compose.yml -f docker-compose.hub.yml up -d
+#   Con réplicas:        … -f docker-compose.escala.yml -f docker-compose.hub.yml up -d
+#   Volver a un cambio anterior: VERSION_IMAGENES=sha-03235f6 docker compose … up -d
+services:
+  api-gateway:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-api-gateway:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  ms-cuentas:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-ms-cuentas:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  ms-consentimiento:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-ms-consentimiento:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  ms-alertas:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-ms-alertas:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  ms-recomendaciones:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-ms-recomendaciones:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  fn-detector:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-fn-detector:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  fn-notificador:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-fn-notificador:${VERSION_IMAGENES:-latest}
+    pull_policy: always
+
+  web:
+    build: !reset null
+    image: ${REGISTRO_IMAGENES:-owsla2014}/fintech-web:${VERSION_IMAGENES:-latest}
+    pull_policy: always
