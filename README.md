@@ -35,11 +35,13 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas, probar el monitoreo, probar las réplicas y medir la plataforma con carga |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas, probar el monitoreo, probar las réplicas, medir la plataforma con carga, medir los índices y desplegar las imágenes publicadas |
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
 | [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Problema, alcance, estilos, decisiones, patrones y LOPDP |
+| [`docs/diagramas`](docs/diagramas) | Blueprint y diagrama de infraestructura, en draw.io y en imagen |
+| [`docs/atributos-de-calidad.md`](docs/atributos-de-calidad.md) | Caché, balanceo, indexación, redundancia, disponibilidad, concurrencia, latencia, costo y escalabilidad |
 | [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md) | Cómo se midió la plataforma, resultados y conclusiones |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
@@ -387,6 +389,7 @@ Los resultados y lo que se aprendió de ellos están en [`docs/pruebas-de-carga.
 1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se validan los archivos de `docker-compose` y el balanceador, y se prueban las alertas del monitoreo.
 2. **Imágenes**: solo si todo lo anterior pasa, se construye la imagen de cada servicio, función y de la web.
 3. **Publicación** (solo en `main`): las imágenes se suben a Docker Hub como `<usuario>/fintech-<pieza>` con tres etiquetas: su versión, el commit del que salieron (`sha-…`), que sirve para volver a una versión anterior, y `latest`.
+4. **Despliegue**: `docker-compose.hub.yml` levanta la plataforma con esas imágenes.
 
 Para activar la publicación:
 
@@ -436,6 +439,14 @@ Requisitos: Docker Desktop en ejecución.
 docker compose up -d --build
 docker compose ps
 ```
+
+Eso compila las imágenes en el equipo. Para desplegar las que ya probó y publicó la integración continua, sin compilar nada:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.hub.yml up -d
+```
+
+`herramientas/desplegar.ps1` hace lo mismo y comprueba que cada contenedor venga de Docker Hub y de qué commit salió. Con `-Version sha-…` se despliega un cambio anterior.
 
 La aplicación web queda en http://localhost:3000, el API Gateway en http://localhost:8080, los correos enviados en http://localhost:8025 (Mailpit) y el tablero de monitoreo en http://localhost:3001. Si la base de datos se creó antes de agregar Keycloak, primero se crea la suya:
 
