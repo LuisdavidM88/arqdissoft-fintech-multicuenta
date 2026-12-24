@@ -100,12 +100,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker compose --env-file .env.example --profile movil config --quiet
+      - run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.escala.yml config --quiet
+      - name: Configuración del balanceador
+        run: docker run --rm -v "$PWD/infra/balanceador:/usr/local/etc/haproxy:ro" haproxy:3.4-alpine haproxy -c -f /usr/local/etc/haproxy/haproxy.cfg
       # Las alertas también tienen pruebas: qué se dispara, cuándo y qué no
       - name: Configuración y pruebas de las alertas
         run: |
           promtool() { docker run --rm -v "$PWD/infra/monitoreo/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.17.0 "$@"; }
           promtool check config /etc/prometheus/prometheus.yml
-          promtool test rules /etc/prometheus/reglas-prueba.yml
+          promtool check config /etc/prometheus/prometheus-escala.yml
+          promtool test rules /etc/prometheus/reglas-prueba.yml /etc/prometheus/reglas-escala-prueba.yml
           docker run --rm -v "$PWD/infra/monitoreo/alertmanager:/etc/alertmanager:ro" --entrypoint amtool prom/alertmanager:v0.35.1 check-config /etc/alertmanager/alertmanager.yml
 
   imagenes:
