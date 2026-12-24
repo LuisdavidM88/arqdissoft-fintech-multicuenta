@@ -1,0 +1,20 @@
+# Alertas que solo aplican con réplicas. Una réplica apagada desaparece del DNS de Docker y ServicioCaido ya no la ve: aquí
+# se mira cuántas réplicas sanas cuenta el balanceador
+groups:
+  - name: replicas
+    rules:
+      - alert: SinReplicaDeRespaldo
+        expr: sum by (proxy) (haproxy_backend_active_servers{proxy=~"gateway|alertas|recomendaciones"}) == 1
+        for: 10s
+        labels: { severidad: advertencia }
+        annotations:
+          resumen: "Queda una sola réplica sana de {{ $labels.proxy }}"
+          accion: "El servicio sigue atendiendo. Levantar otra réplica antes de que falle la que queda."
+
+      - alert: SinReplicas
+        expr: sum by (proxy) (haproxy_backend_active_servers{proxy=~"gateway|alertas|recomendaciones"}) == 0
+        for: 10s
+        labels: { severidad: critica }
+        annotations:
+          resumen: "No queda ninguna réplica sana de {{ $labels.proxy }}"
+          accion: "Esa parte de la plataforma no responde. Las demás siguen atendiendo."

@@ -1,0 +1,44 @@
+# Pruebas de las alertas de réplicas
+rule_files:
+  - reglas-escala.yml
+evaluation_interval: 10s
+
+tests:
+  - name: al caer una de dos réplicas avisa solo de ese grupo y termina cuando vuelve
+    interval: 10s
+    input_series:
+      - series: 'haproxy_backend_active_servers{proxy="alertas", servicio="balanceador"}'
+        values: "2 2 1 1 1 2 2"
+      - series: 'haproxy_backend_active_servers{proxy="gateway", servicio="balanceador"}'
+        values: "2x7"
+    alert_rule_test:
+      - eval_time: 20s
+        alertname: SinReplicaDeRespaldo
+        exp_alerts: []
+      - eval_time: 40s
+        alertname: SinReplicaDeRespaldo
+        exp_alerts:
+          - exp_labels: { severidad: advertencia, proxy: alertas }
+            exp_annotations:
+              resumen: "Queda una sola réplica sana de alertas"
+              accion: "El servicio sigue atendiendo. Levantar otra réplica antes de que falle la que queda."
+      - eval_time: 50s
+        alertname: SinReplicaDeRespaldo
+        exp_alerts: []
+
+  - name: sin ninguna réplica la alerta es crítica
+    interval: 10s
+    input_series:
+      - series: 'haproxy_backend_active_servers{proxy="recomendaciones", servicio="balanceador"}'
+        values: "2 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 40s
+        alertname: SinReplicas
+        exp_alerts:
+          - exp_labels: { severidad: critica, proxy: recomendaciones }
+            exp_annotations:
+              resumen: "No queda ninguna réplica sana de recomendaciones"
+              accion: "Esa parte de la plataforma no responde. Las demás siguen atendiendo."
+      - eval_time: 40s
+        alertname: SinReplicaDeRespaldo
+        exp_alerts: []
