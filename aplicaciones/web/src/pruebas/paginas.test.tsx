@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { MemoryRouter } from 'react-router';
@@ -52,6 +52,16 @@ describe('libreta', () => {
     expect(screen.getAllByText('$1.380,77').length).toBe(2);
     const barras = (await screen.findByText('Compras')).closest('ul')!;
     expect(within(barras).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Compras$75,00', 'Salud$25,00']);
+  });
+
+  it('lo que falta revisar se avisa junto al total y, una vez visto, queda sin confirmar', async () => {
+    abrir();
+    expect(await screen.findByRole('link', { name: 'Tienes 1 movimiento por revisar Tecno Import, $1.850,00 en el Banco A Revisar' })).toHaveAttribute('href', '/alertas');
+    cleanup();
+    servidor.use(http.get(`${API}/v1/alertas`, () => HttpResponse.json([alerta({ leida: true })])));
+    abrir();
+    expect(await screen.findByText('Sin confirmar: El monto supera 65 veces tu promedio')).toBeInTheDocument();
+    expect(screen.queryByText(/por revisar$/)).not.toBeInTheDocument();
   });
 
   it('deja de resaltar lo que el titular ya reconoció', async () => {
@@ -110,6 +120,26 @@ describe('alertas y derechos del titular', () => {
     abrir('/alertas');
     await userEvent.click(await screen.findByRole('button', { name: 'Es mío' }));
     await waitFor(() => expect(cambio).toEqual({ leida: true, reconocida: true }));
+  });
+
+  it('si un movimiento no es suyo, le dice que llame al banco y puede corregirse', async () => {
+    const cambios: unknown[] = [];
+    servidor.use(http.patch(`${API}/v1/alertas/a1`, async ({ request }) => { cambios.push(await request.json()); return HttpResponse.json(alerta({ leida: true })); }));
+    abrir('/alertas');
+    await userEvent.click(await screen.findByRole('button', { name: 'No lo reconozco' }));
+    expect(screen.getByText('Marcaste que no lo reconoces')).toBeInTheDocument();
+    expect(screen.getByText(/pide bloquear la cuenta/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Es mío' })).not.toBeInTheDocument();
+    await waitFor(() => expect(cambios).toEqual([{ leida: true }]));
+    await userEvent.click(screen.getByRole('button', { name: 'Me equivoqué, sí es mío' }));
+    await waitFor(() => expect(cambios).toEqual([{ leida: true }, { leida: true, reconocida: true }]));
+  });
+
+  it('una alerta vista y sin respuesta se puede responder después', async () => {
+    servidor.use(http.get(`${API}/v1/alertas`, () => HttpResponse.json([alerta({ leida: true })])));
+    abrir('/alertas');
+    expect(await screen.findByText('La viste, pero no confirmaste que sea tuyo')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Es mío' })).toBeEnabled();
   });
 
   it('pedir la eliminación advierte que no se puede deshacer', async () => {

@@ -1,5 +1,5 @@
 import type { RegistroAuditoria } from '../api/tipos';
-import { detalleDe, dolares, fecha, fechaYHora, hoy, queHizo, quien, sumarDias, sumarMeses } from '../textos';
+import { conSigno, detalleDe, dolares, fecha, fechaYHora, hoy, queHizo, quien, senales, sumarDias, sumarMeses } from '../textos';
 
 const registro = (cambios: Partial<RegistroAuditoria>) =>
   ({ id: '1', titularId: 't', actor: 'titular', accion: 'CONSULTA', recurso: 'titular/datos', fecha: '2026-12-22T00:00:00Z', ...cambios }) as RegistroAuditoria;
@@ -21,6 +21,8 @@ it('suma meses y días sin salirse del mes', () => {
 it('escribe los montos como en Ecuador', () => {
   expect(dolares(4258.06)).toBe('$4.258,06');
   expect(dolares(-5)).toBe('−$5,00');
+  expect(conSigno('Gastas 1.360,00 USD y podrías bajar 72,10 USD')).toBe('Gastas $1.360,00 y podrías bajar $72,10');
+  expect(senales('Supera los 200,00 USD de tu regla; Comercio nuevo')).toEqual(['Supera los $200,00 de tu regla', 'Comercio nuevo']);
 });
 
 it('explica la auditoría en palabras del titular', () => {
