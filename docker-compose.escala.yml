@@ -1,0 +1,73 @@
+# Réplicas detrás de un balanceador: gateway, alertas y recomendaciones escalan cada uno por separado.
+#   Levantar:            docker compose -f docker-compose.yml -f docker-compose.escala.yml up -d
+#   Cambiar una sola:    … up -d --no-recreate --scale ms-recomendaciones=3
+#   Volver a una réplica: docker compose up -d --remove-orphans
+# Las réplicas no necesitan coordinarse: no guardan sesión, comparten Redis (caché y límite de peticiones) y RabbitMQ, los
+# consumidores descartan los eventos repetidos y las tareas programadas toman filas distintas (SKIP LOCKED).
+services:
+  balanceador:
+    image: haproxy:3.4-alpine
+    container_name: fm-balanceador
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:8404:8404"
+    volumes:
+      - ./infra/balanceador:/usr/local/etc/haproxy:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8404/metrics"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+    networks: [aplicacion]
+
+  # Con varias réplicas, el nombre lo pone Compose (fintech-multicuenta-ms-alertas-1, -2…). Todas tienen el mismo tamaño
+  ms-alertas:
+    container_name: !reset null
+    environment:
+      JAVA_OPTS: -Xmx256m
+    cpus: 1
+    mem_limit: 640m
+    deploy:
+      replicas: 2
+
+  ms-recomendaciones:
+    container_name: !reset null
+    environment:
+      JAVA_OPTS: -Xmx256m
+    cpus: 1
+    mem_limit: 640m
+    deploy:
+      replicas: 2
+
+  # Sigue con una réplica; se acota su memoria porque recibe la misma carga que los demás
+  ms-cuentas:
+    environment:
+      JAVA_OPTS: -Xmx384m
+
+  # El gateway deja de publicar su puerto: la entrada es el balanceador
+  api-gateway:
+    container_name: !reset null
+    ports: !reset []
+    environment:
+      JAVA_OPTS: -Xmx256m
+      ALERTAS_URL: http://balanceador:8083
+      RECOMENDACIONES_URL: http://balanceador:8086
+      # La dirección del usuario llega en X-Forwarded-For, que solo escribe el balanceador
+      SERVER_FORWARD_HEADERS_STRATEGY: native
+      # El gateway suelta sus conexiones en reposo antes de que las cierre el balanceador (60 s)
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_HTTPCLIENT_POOL_MAX_IDLE_TIME: 30s
+    cpus: 1
+    mem_limit: 640m
+    deploy:
+      replicas: 2
+
+  # Lee cada réplica por separado y las métricas del balanceador
+  prometheus:
+    command: !override
+      - --config.file=/etc/prometheus/prometheus-escala.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d

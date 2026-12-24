@@ -348,7 +348,7 @@ services:
   # Única entrada a la plataforma: valida el token, limita las peticiones y enruta. No tiene acceso a las bases de datos
   api-gateway:
     build: ./services/api-gateway
-    image: fintech-multicuenta/api-gateway:0.1.0
+    image: fintech-multicuenta/api-gateway:0.1.1
     container_name: fm-api-gateway
     restart: unless-stopped
     environment:
@@ -383,7 +383,7 @@ services:
   # Aplicación web (React). Son archivos estáticos: el navegador habla directamente con el API Gateway
   web:
     build: ./aplicaciones/web
-    image: fintech-multicuenta/web:0.1.0
+    image: fintech-multicuenta/web:0.2.0
     container_name: fm-web
     restart: unless-stopped
     environment:
