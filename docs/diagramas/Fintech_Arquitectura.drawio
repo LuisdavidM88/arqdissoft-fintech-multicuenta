@@ -324,7 +324,7 @@
         <mxCell id="con" value="&lt;b&gt;Servicio de consentimiento&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;rounded=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.5;fontSize=17;fontColor=#000000;verticalAlign=middle;align=center;spacing=2;" vertex="1" parent="1">
           <mxGeometry x="1312" y="92" width="156" height="88" as="geometry" />
         </mxCell>
-        <mxCell id="b1" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="b1" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="688" y="126" as="sourcePoint" />
             <mxPoint x="766" y="126" as="targetPoint" />
@@ -333,10 +333,10 @@
         <mxCell id="bx1" value="Saldos" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="690" y="102" width="74" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="b2" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="b2" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
-            <mxPoint x="896" y="126" as="sourcePoint" />
-            <mxPoint x="972" y="126" as="targetPoint" />
+            <mxPoint x="972" y="126" as="sourcePoint" />
+            <mxPoint x="896" y="126" as="targetPoint" />
           </mxGeometry>
         </mxCell>
         <mxCell id="bx2" value="Gastos" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
@@ -345,7 +345,7 @@
         <mxCell id="bdcue" value="&lt;b&gt;Base propia&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=7;fillColor=#E3E3E3;strokeColor=#000000;strokeWidth=1.5;fontSize=16;fontColor=#000000;verticalAlign=middle;align=center;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="503" y="326" width="180" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="ccue" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="ccue" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="593.0" y="264" as="sourcePoint" />
             <mxPoint x="593.0" y="326" as="targetPoint" />
@@ -357,7 +357,7 @@
         <mxCell id="bdrec" value="&lt;b&gt;Base propia&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=7;fillColor=#E3E3E3;strokeColor=#000000;strokeWidth=1.5;fontSize=16;fontColor=#000000;verticalAlign=middle;align=center;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="977" y="326" width="166" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="crec" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="crec" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1060.0" y="180" as="sourcePoint" />
             <mxPoint x="1060.0" y="326" as="targetPoint" />
@@ -369,7 +369,7 @@
         <mxCell id="bdale" value="&lt;b&gt;Base propia&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=7;fillColor=#E3E3E3;strokeColor=#000000;strokeWidth=1.5;fontSize=16;fontColor=#000000;verticalAlign=middle;align=center;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1171" y="326" width="118" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="cale" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="cale" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1230.0" y="180" as="sourcePoint" />
             <mxPoint x="1230.0" y="326" as="targetPoint" />
@@ -381,7 +381,7 @@
         <mxCell id="bdcon" value="&lt;b&gt;Base propia&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=7;fillColor=#E3E3E3;strokeColor=#000000;strokeWidth=1.5;fontSize=16;fontColor=#000000;verticalAlign=middle;align=center;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1317" y="326" width="146" height="60" as="geometry" />
         </mxCell>
-        <mxCell id="ccon" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="ccon" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1390.0" y="180" as="sourcePoint" />
             <mxPoint x="1390.0" y="326" as="targetPoint" />
@@ -800,7 +800,7 @@
         <mxCell id="e6" value="Claves del&lt;br&gt;token e inicio&lt;br&gt;de sesión" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=16;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="612" y="304" width="112" height="64" as="geometry" />
         </mxCell>
-        <mxCell id="f7" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="f7" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="970" y="189" as="sourcePoint" />
             <mxPoint x="1060" y="189" as="targetPoint" />
@@ -809,7 +809,7 @@
         <mxCell id="e7" value="SQL" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=16;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="972" y="163" width="76" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="f8" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="f8" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="970" y="267" as="sourcePoint" />
             <mxPoint x="1060" y="267" as="targetPoint" />
@@ -1155,7 +1155,7 @@
         <mxCell id="vo3" value="&lt;b&gt;prometheus-datos&lt;/b&gt;" style="html=1;whiteSpace=wrap;fontFamily=Arial;shape=cylinder3;boundedLbl=1;backgroundOutline=1;size=7;fillColor=#E3E3E3;strokeColor=#000000;strokeWidth=1.5;fontSize=16;fontColor=#000000;verticalAlign=middle;align=center;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1288" y="730" width="164" height="58" as="geometry" />
         </mxCell>
-        <mxCell id="v1" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="v1" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="969" y="646" as="sourcePoint" />
             <mxPoint x="969" y="690" as="targetPoint" />
@@ -1626,7 +1626,7 @@
         <mxCell id="q14" value="Borra al&lt;br&gt;usuario" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1466" y="380" width="66" height="42" as="geometry" />
         </mxCell>
-        <mxCell id="r15" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r15" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="480" y="470" as="sourcePoint" />
             <mxPoint x="605" y="470" as="targetPoint" />
@@ -1635,7 +1635,7 @@
         <mxCell id="q15" value="Saldos, 5 min" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="484" y="474" width="118" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="r16" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r16" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="815" y="470" as="sourcePoint" />
             <mxPoint x="725" y="470" as="targetPoint" />
@@ -1644,7 +1644,7 @@
         <mxCell id="q16" value="Gastos,&lt;br&gt;10 min" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="738" y="474" width="66" height="40" as="geometry" />
         </mxCell>
-        <mxCell id="r17" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r17" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="940" y="512" as="sourcePoint" />
             <mxPoint x="940" y="556" as="targetPoint" />
@@ -1653,7 +1653,7 @@
         <mxCell id="q17" value="SQL" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="948" y="523" width="40" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="r18" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r18" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1212" y="512" as="sourcePoint" />
             <mxPoint x="1212" y="556" as="targetPoint" />
@@ -1738,7 +1738,7 @@
         <mxCell id="q26" value="Pide las cuentas del titular" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;fontSize=15.0;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="883" y="706" width="200" height="19" as="geometry" />
         </mxCell>
-        <mxCell id="r27" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r27" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="402" y="740" as="sourcePoint" />
             <mxPoint x="402" y="790" as="targetPoint" />
@@ -1747,7 +1747,7 @@
         <mxCell id="q27" value="SQL" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="410" y="755" width="40" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="r28" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r28" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1417" y="740" as="sourcePoint" />
             <mxPoint x="1417" y="790" as="targetPoint" />
@@ -2098,7 +2098,7 @@
         <mxCell id="q14" value="Lee y actualiza el saldo, 5 minutos" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="690" y="492" width="270" height="22" as="geometry" />
         </mxCell>
-        <mxCell id="r15" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r15" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="1075" y="548" as="sourcePoint" />
             <mxPoint x="1075" y="776" as="targetPoint" />
@@ -2107,7 +2107,7 @@
         <mxCell id="q15" value="Saldo de cada&lt;br&gt;cuenta" style="html=1;whiteSpace=wrap;fontFamily=Arial;text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;fontSize=15.5;fontColor=#000000;spacing=0;" vertex="1" parent="1">
           <mxGeometry x="1083" y="720" width="110" height="42" as="geometry" />
         </mxCell>
-        <mxCell id="r16" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;startArrow=block;startFill=1;" edge="1" parent="1">
+        <mxCell id="r16" value="" style="edgeStyle=none;rounded=0;html=1;endArrow=block;endFill=1;endSize=8;startSize=8;strokeColor=#000000;strokeWidth=1.8;" edge="1" parent="1">
           <mxGeometry relative="1" as="geometry">
             <mxPoint x="240" y="522" as="sourcePoint" />
             <mxPoint x="142" y="522" as="targetPoint" />
