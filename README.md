@@ -24,7 +24,8 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`infra/rabbitmq`](infra/rabbitmq) | Exchanges, colas *quorum* y colas de mensajes fallidos (DLQ) |
 | [`infra/keycloak`](infra/keycloak) | Servicio de identidad: realm con roles, scopes, aplicaciones y usuarios de prueba |
 | [`infra/keycloak-tema`](infra/keycloak-tema) | Aspecto de las pantallas de inicio de sesión |
-| [`infra/monitoreo`](infra/monitoreo) | Prometheus con sus alertas y las pruebas de las alertas, Alertmanager y el tablero de Grafana |
+| [`infra/monitoreo`](infra/monitoreo) | Prometheus con sus alertas y las pruebas de las alertas, Alertmanager y los tableros de Grafana |
+| [`infra/balanceador`](infra/balanceador) | HAProxy: reparte las peticiones entre las réplicas y deja de usar la que falla |
 | [`services/api-gateway`](services/api-gateway) | API Gateway: única entrada, validación del token, límite de peticiones y enrutamiento |
 | [`services/ms-cuentas`](services/ms-cuentas) | Servicio de cuentas: adaptadores de los tres bancos con Circuit Breaker, caché, eventos y API REST |
 | [`services/ms-consentimiento`](services/ms-consentimiento) | Servicio de consentimiento: autorizaciones por banco, derechos del titular y auditoría (LOPDP) |
@@ -34,11 +35,12 @@ El problema completo, los estilos de arquitectura con sus ventajas y riesgos, lo
 | [`funciones/fn-notificador`](funciones/fn-notificador) | Función tipo Lambda que envía las alertas por push y correo |
 | [`mensajeria-simulada`](mensajeria-simulada) | Servicio de push simulado (API de Expo con WireMock); el correo llega a Mailpit |
 | [`bancos-simulados`](bancos-simulados) | Los tres bancos externos simulados con WireMock |
-| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas y probar el monitoreo |
+| [`herramientas`](herramientas) | Scripts para verificar la infraestructura, simular la caída de un banco, ejecutar las pruebas de un servicio, probar la seguridad de la entrada, probar la aplicación web, abrir la aplicación móvil en un teléfono, probar el flujo completo, probar las caídas, probar el monitoreo, probar las réplicas y medir la plataforma con carga |
 | [`aplicaciones/web`](aplicaciones/web) | Aplicación web en React: libreta, movimientos, alertas, permisos, derechos del titular y vista de soporte |
 | [`aplicaciones/movil`](aplicaciones/movil) | Aplicación móvil en React Native con Expo: libreta, movimientos, alertas con avisos en el teléfono, permisos y derechos del titular |
 | [`.github/workflows`](.github/workflows/ci.yml) | Integración continua: pruebas de cada pieza e imágenes Docker en cada cambio |
 | [`docs/arquitectura.md`](docs/arquitectura.md) | Problema, alcance, estilos, decisiones, patrones y LOPDP |
+| [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md) | Cómo se midió la plataforma, resultados y conclusiones |
 | [`docs/api`](docs/api) | Contrato OpenAPI del API Gateway |
 
 ## Capas de datos, claves y mensajería
@@ -92,7 +94,8 @@ El gateway es la única entrada a la plataforma: http://localhost:8080. Los micr
 - **Identidad.** Pone `X-Titular-Id` y `X-Rol` a partir del token y descarta las que envíe el cliente, para que nadie se haga pasar por otro titular. El token no se reenvía a los servicios. Agrega `X-Request-Id` para seguir una petición.
 - **Límite de peticiones (Token Bucket en Redis).** Por usuario: 10 por segundo con ráfagas de 40, y 1 por segundo con ráfagas de 5 para sincronizar, porque llama a los bancos. En el inicio de sesión se limita por dirección IP. Al superarlo responde `429 LIMITE_SUPERADO` con `Retry-After`. El conteo está en Redis, así que sirve igual con varias réplicas; si Redis cae, se atiende sin límite.
 - **Circuit Breaker por microservicio.** Si uno no responde, el gateway contesta `503 SERVICIO_NO_DISPONIBLE` y los demás siguen funcionando.
-- **Sin estado.** No guarda sesiones ni accede a las bases de datos: se pueden agregar réplicas detrás de un balanceador.
+- **Bulkhead por microservicio.** Cada servicio puede tener hasta 200 peticiones a la vez en cada réplica del gateway. Si uno se pone lento, solo se llena su cupo y no deja sin recursos a los demás.
+- **Sin estado.** No guarda sesiones ni accede a las bases de datos, así que se pueden agregar réplicas detrás del [balanceador](#réplicas-y-balanceador-haproxy).
 
 **Keycloak** maneja el registro, las claves y las sesiones; la plataforma nunca ve la contraseña. Sus pantallas usan los colores, letras y textos de Multicuenta (`infra/keycloak-tema`), sin cambiar las plantillas de Keycloak. El realm se importa de `infra/keycloak/fintech-realm.json`:
 
@@ -103,7 +106,7 @@ El gateway es la única entrada a la plataforma: http://localhost:8080. Los micr
 - El servicio de consentimiento tiene su propio cliente (`ms-consentimiento`, *client credentials*) con un solo permiso: administrar usuarios, para borrar al titular cuando se atiende su solicitud de eliminación.
 - Usuarios de desarrollo: `ana.cliente@correo.ec` (clave `Cliente.Dev2026`) y `sara.soporte@fintech.local` (clave `Soporte.Dev2026`, rol `soporte`). El cliente `pruebas-locales` permite a los scripts pedir un token con usuario y clave. Los tres son solo para el entorno local y se quitan al desplegar.
 
-**Pruebas:** 40 pruebas con Redis 7.4 real, tokens firmados en la prueba y los servicios simulados con WireMock:
+**Pruebas:** 41 pruebas con Redis 7.4 real, tokens firmados en la prueba y los servicios simulados con WireMock:
 
 ```
 .\herramientas\probar-servicio.ps1 -Servicio api-gateway
@@ -265,7 +268,7 @@ React 19 con TypeScript y Vite, servida por nginx en http://localhost:3000. Mues
 
 | Página | Qué hace |
 |---|---|
-| Libreta | Saldo total, cuentas, últimos movimientos, gastos por categoría y recomendaciones de ahorro |
+| Libreta | Saldo total con los movimientos por revisar, cuentas, últimos movimientos, gastos por categoría y recomendaciones de ahorro |
 | Movimientos | Todos los movimientos con filtros por banco, tipo y fechas |
 | Alertas | Reconocer un movimiento o saber qué hacer si no es propio; reglas de aviso |
 | Bancos | Conectar un banco, dar o retirar cada permiso y desvincular cuentas |
@@ -279,7 +282,7 @@ React 19 con TypeScript y Vite, servida por nginx en http://localhost:3000. Mues
 - **Seguridad.** La política CSP solo permite ejecutar código propio y conectarse con el gateway. La imagen corre sin privilegios y no guarda ninguna clave.
 - **Accesibilidad.** Se usa con teclado y lector de pantalla, se adapta al móvil y ningún dato depende solo del color.
 
-**Pruebas:** 23 pruebas (cliente de la API, conexión de un banco, roles, permisos y fallas de servicios) con el gateway simulado por MSW. Se ejecutan, junto con el análisis del código, al construir la imagen: si algo falla, la imagen no se crea. `herramientas/probar-web.ps1` comprueba la aplicación publicada y que una eliminación atendida borre también al usuario de Keycloak:
+**Pruebas:** 26 pruebas (cliente de la API, conexión de un banco, alertas, roles, permisos y fallas de servicios) con el gateway simulado por MSW. Se ejecutan, junto con el análisis del código, al construir la imagen: si algo falla, la imagen no se crea. `herramientas/probar-web.ps1` comprueba la aplicación publicada y que una eliminación atendida borre también al usuario de Keycloak:
 
 ```
 .\herramientas\probar-web.ps1
@@ -338,11 +341,50 @@ Cada servicio, banco o cola tiene su propio aviso, y otro correo confirma cuando
 .\herramientas\probar-monitoreo.ps1
 ```
 
+## Réplicas y balanceador (HAProxy)
+
+`docker-compose.escala.yml` agrega un balanceador y dos réplicas del gateway, del servicio de alertas y del de recomendaciones:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.escala.yml up -d
+```
+
+Cada servicio escala por separado. Por ejemplo, para que solo recomendaciones tenga tres:
+
+```
+docker compose -f docker-compose.yml -f docker-compose.escala.yml up -d --no-recreate --scale ms-recomendaciones=3
+```
+
+- **Balanceo.** HAProxy es la entrada en http://localhost:8080 y reparte por turnos (*round robin*) entre las réplicas del gateway. El gateway llega a alertas y recomendaciones por el mismo balanceador, dentro de la red interna.
+- **Descubrimiento.** Las réplicas se buscan en el DNS de Docker: al agregar o quitar una no se cambia ningún archivo ni se reinicia nada.
+- **Salud.** Cada 2 segundos se revisa cada réplica. La que falla dos veces seguidas deja de recibir peticiones y vuelve a entrar sola cuando se recupera. Si una cae a mitad de una consulta, el balanceador la repite en otra; lo que modifica datos no se repite.
+- **Por qué funciona con varias réplicas.** Ninguna guarda sesión. El límite de peticiones y la caché están en Redis, los consumidores de RabbitMQ descartan los eventos repetidos y las tareas programadas toman filas distintas con `SKIP LOCKED`.
+- **Dirección real del usuario.** El límite del inicio de sesión se cuenta por dirección IP. El balanceador escribe la verdadera en `X-Forwarded-For` y descarta la que declare el cliente.
+- **Monitoreo.** Con réplicas, Prometheus lee cada una por separado y hay dos alertas más: `SinReplicaDeRespaldo`, cuando queda una sola sana, y `SinReplicas`, cuando no queda ninguna. En Grafana está el tablero «Réplicas y balanceador», y en http://localhost:8404 el estado que ve HAProxy. Las dos direcciones responden solo en este equipo.
+
+`herramientas/probar-replicas.ps1` comprueba el reparto, que el límite de peticiones sea uno solo, que no se repitan alertas con dos consumidores, que un titular siga consultando mientras se apagan de golpe un gateway y una réplica de recomendaciones, y que se pueda escalar un servicio sin tocar los demás:
+
+```
+.\herramientas\probar-replicas.ps1
+```
+
+Para volver a una réplica de cada servicio: `docker compose up -d --remove-orphans`.
+
+## Pruebas de carga (k6)
+
+`herramientas/probar-carga.ps1` mide la plataforma con muchos titulares a la vez. Cada uno tiene su usuario, sus tres cuentas y su token, y abre la libreta como lo hacen la web y el móvil: cinco consultas en paralelo cada segundo. Compara una réplica con dos, apaga dos réplicas en plena carga y mide cuánto ayuda la caché:
+
+```
+.\herramientas\probar-carga.ps1
+```
+
+Los resultados y lo que se aprendió de ellos están en [`docs/pruebas-de-carga.md`](docs/pruebas-de-carga.md).
+
 ## Integración continua (GitHub Actions)
 
 `.github/workflows/ci.yml` se ejecuta en cada cambio de `main` y en cada *pull request*:
 
-1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se valida el `docker-compose` y se prueban las alertas del monitoreo.
+1. **Pruebas en paralelo**, una tarea por pieza: los cinco servicios y las dos funciones con Maven y Testcontainers (PostgreSQL, RabbitMQ, Redis y Vault reales), y la web y el móvil con Node. En las dos aplicaciones se comprueba además que sus tipos correspondan al contrato OpenAPI, y la móvil se compila para iOS y Android. También se validan los archivos de `docker-compose` y el balanceador, y se prueban las alertas del monitoreo.
 2. **Imágenes**: solo si todo lo anterior pasa, se construye la imagen de cada servicio, función y de la web.
 3. **Publicación** (solo en `main`): las imágenes se suben a Docker Hub como `<usuario>/fintech-<pieza>` con tres etiquetas: su versión, el commit del que salieron (`sha-…`), que sirve para volver a una versión anterior, y `latest`.
 
