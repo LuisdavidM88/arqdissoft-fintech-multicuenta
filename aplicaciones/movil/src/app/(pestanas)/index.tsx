@@ -3,8 +3,8 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import {
-  useAlertas, useCuentas, useDatosTitular, useGastos, useRecomendaciones, useRectificar, useResponderRecomendacion,
-  useSincronizar, useUltimosMovimientos,
+  RECIENTES, useAlertas, useCuentas, useDatosTitular, useGastos, useRecomendaciones, useRectificar, useResponderRecomendacion,
+  useSincronizar, useUltimoMes, useUltimosMovimientos,
 } from '../../api/consultas';
 import type { Cuenta, Recomendacion } from '../../api/tipos';
 import { mensajeDe, useAvisar } from '../../componentes/avisos';
@@ -15,7 +15,7 @@ import { Pantalla } from '../../componentes/Pantalla';
 import { porRevisar, Renglon } from '../../componentes/Renglon';
 import { useTitular } from '../../sesion/ProveedorSesion';
 import { COLOR, LETRA } from '../../tema';
-import { conSigno, dolares, fechaYHora, hoy, mesLargo, NOMBRE_BANCO, nombreCuenta, resumen, terminadaEn } from '../../textos';
+import { conSigno, dolares, fechaYHora, mesLargo, NOMBRE_BANCO, nombreCuenta, resumen, terminadaEn } from '../../textos';
 
 export default function Libreta() {
   const cuentas = useCuentas();
@@ -103,7 +103,7 @@ function SinRevisar() {
 
 function Ultimos() {
   const router = useRouter();
-  const movimientos = useUltimosMovimientos(6);
+  const movimientos = useUltimosMovimientos(RECIENTES);
   const alertas = porRevisar(useAlertas().data);
   return (
     <Hoja>
@@ -172,14 +172,14 @@ function UnaRecomendacion({ recomendacion: r }: { recomendacion: Recomendacion }
 }
 
 function GastosDelMes() {
-  const [mes] = useState(() => hoy().slice(0, 7));
+  const mes = useUltimoMes();
   const gastos = useGastos(mes);
   return (
     <Hoja>
-      <Titulo>En qué gastaste en {mesLargo(mes).split(' ')[0]}</Titulo>
+      <Titulo>{mes ? `En qué gastaste en ${mesLargo(mes).split(' ')[0]}` : 'En qué gastaste'}</Titulo>
       <Consulta consulta={gastos} que="los gastos">
         {(g) => g.categorias.length ? <Gastos gastos={g} />
-          : <Texto suave>No hay gastos este mes. Aquí solo entran los bancos que autorizaste para recomendarte cómo ahorrar.</Texto>}
+          : <Texto suave>No hay gastos en ese mes. Aquí solo entran los bancos que autorizaste para recomendarte cómo ahorrar.</Texto>}
       </Consulta>
     </Hoja>
   );
